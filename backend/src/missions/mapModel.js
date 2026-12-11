@@ -62,6 +62,13 @@ export function buildMap(team, paths) {
       robots[name] = { x: pose.x, y: pose.y, heading: finite(pose.heading) ? pose.heading : null, state: pose.state ?? null };
     }
   }
+  const reportedGoals = Array.isArray(data.goals) ? data.goals : (data.goal ? [data.goal] : []);
+  const goals = reportedGoals.filter((item) => item && finite(item.x) && finite(item.y))
+    .map((item) => ({ at: [item.x, item.y], by: item.robot ?? item.found_by ?? null }));
+  if (!goals.length) {
+    for (const item of ofKind('GOAL')) goals.push({ at: [item.x, item.y], by: null });
+  }
+  const expectedGoalCount = Number.isInteger(data.goal_count) && data.goal_count > 0 ? data.goal_count : 1;
   const goalNode = ofKind('GOAL')[0];
   let goal = null;
   if (data.goal && finite(data.goal.x) && finite(data.goal.y)) {
@@ -75,6 +82,9 @@ export function buildMap(team, paths) {
     frame: data.map_frame ?? paths?.map_frame ?? 'world',
     start: startNode ? [startNode.x, startNode.y] : null,
     goal,
+    goals,
+    goal_count: expectedGoalCount,
+    all_goals_found: goals.length >= expectedGoalCount,
     junctions: junctions.map((j) => ({
       id: j.id ?? null,
       at: [j.x, j.y],

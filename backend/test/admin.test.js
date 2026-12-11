@@ -72,13 +72,13 @@ test('owner changes roles and can hand ownership to another admin', async () => 
   assert.equal((await o.post(`/api/v1/admin/users/${admin2.id}/role`, { role: 'admin', is_owner: false })).body.is_owner, false);
 });
 
-test('LAST_OWNER guard in the service layer', () => {
+test('LAST_OWNER guard in the service layer', async () => {
   const sole = t.db.prepare('SELECT * FROM users WHERE id = ?').get(owner.id);
   t.db.prepare('UPDATE users SET is_owner = 0 WHERE id != ?').run(sole.id);
   const actor = { id: 'someone-else', role: 'admin', is_owner: 1 };
-  assert.throws(() => changeRole(t.db, actor, sole.id, { role: 'admin', is_owner: false }),
+  await assert.rejects(() => changeRole(t.db, actor, sole.id, { role: 'admin', is_owner: false }),
     (error) => error.status === 409 && error.code === 'LAST_OWNER');
-  assert.throws(() => deleteUser(t.db, actor, sole.id, sole.display_name), (error) => error.code === 'LAST_OWNER');
+  await assert.rejects(() => deleteUser(t.db, actor, sole.id, sole.display_name), (error) => error.code === 'LAST_OWNER');
 });
 
 test('announcements: CRUD and active filtering by audience', async () => {

@@ -18,7 +18,7 @@ before(async () => {
   let clock = 0;
   t = await startTestApp({ backupDir, contactRateLimit: createRateLimiter(5, 3600000, () => clock) });
   t.advance = (ms) => { clock += ms; };
-  seedLessons(t.db);
+  await seedLessons(t.db);
   owner = await makeUser(t.db, 'owner2', { role: 'admin', isOwner: true });
   admin = await makeUser(t.db, 'admin2', { role: 'admin' });
   member = await makeUser(t.db, 'member2');
@@ -27,7 +27,7 @@ after(() => t.close());
 
 // ===== บทเรียน =====
 test('seed: 13 lessons once; guests see published only, editors also see drafts', async () => {
-  assert.equal(seedLessons(t.db), 0);
+  assert.equal(await seedLessons(t.db), 0);
   const guest = (await client(t.base).get('/api/v1/lessons')).body;
   assert.equal(guest.items.length, 11);
   assert.ok(guest.items.every((l) => l.status === 'published'));
@@ -93,7 +93,7 @@ test('admin lesson CRUD: validation, unique slug, publish audit, trash and resto
   assert.equal((await client(t.base).get('/api/v1/lessons/new-lesson')).status, 200);
   await a.del(`/api/v1/admin/lessons/${created.id}`);
   t.db.prepare("UPDATE lessons SET deleted_at = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(created.id);
-  assert.equal(purgeTrash(t.db), 1);
+  assert.equal(await purgeTrash(t.db), 1);
   assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM lessons WHERE id = ?').get(created.id).n, 0);
 });
 
@@ -147,7 +147,7 @@ test('consent is recorded with the policy version; bad shapes are rejected', asy
 });
 
 test('public site settings and status expose only safe fields', async () => {
-  setSettings(t.db, { contact_line: '@mbot2team' });
+  await setSettings(t.db, { contact_line: '@mbot2team' });
   const site = (await client(t.base).get('/api/v1/site')).body;
   assert.equal(site.contact_line, '@mbot2team');
   assert.equal(site.log_retention_days, undefined);
@@ -177,7 +177,7 @@ test('backup, test-restore, and owner-only restore that keeps the audit log', as
   assert.ok(test1.lessons >= 13);
 
   // หลังสำรอง: เปลี่ยนข้อมูล แล้วกู้กลับ
-  setSettings(t.db, { title: 'ชื่อหลังสำรอง' });
+  await setSettings(t.db, { title: 'ชื่อหลังสำรอง' });
   const auditBefore = t.db.prepare('SELECT COUNT(*) AS n FROM audit_log').get().n;
   assert.equal((await a.post(`/api/v1/admin/backups/${made.body.id}/restore`, { confirm: 'กู้คืน' })).status, 403);
   const o = await loggedIn(t.base, owner);
@@ -192,10 +192,10 @@ test('backup, test-restore, and owner-only restore that keeps the audit log', as
   assert.ok(!RESTORE_TABLES.includes('audit_log'));
 });
 
-test('old backups are pruned but the newest good one is always kept', () => {
-  const newest = createBackup(t.db, backupDir, 'auto');
+test('old backups are pruned but the newest good one is always kept', async () => {
+  const newest = await createBackup(t.db, backupDir, 'auto');
   t.db.prepare("UPDATE backups SET at = '2000-01-01T00:00:00.000Z'").run();
-  assert.ok(pruneBackups(t.db, backupDir) >= 1);
+  assert.ok((await pruneBackups(t.db, backupDir)) >= 1);
   assert.deepEqual(t.db.prepare('SELECT id FROM backups').all().map((r) => r.id), [newest.id]);
   assert.ok(existsSync(join(backupDir, newest.file)));
 });

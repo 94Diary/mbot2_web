@@ -7,14 +7,14 @@ function scrub(value) {
   return JSON.stringify(value, (key, inner) => (SECRET_KEYS.test(key) ? undefined : inner));
 }
 
-export function writeAudit(db, entry) {
-  db.prepare(`INSERT INTO audit_log
+export async function writeAudit(db, entry) {
+  (await db.prepare(`INSERT INTO audit_log
     (at, actor_id, action, target_type, target_id, summary, before, after, ip, user_agent)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     nowIso(), entry.actorId ?? null, entry.action, entry.targetType ?? null,
     entry.targetId === undefined || entry.targetId === null ? null : String(entry.targetId),
     entry.summary, scrub(entry.before), scrub(entry.after), entry.ip ?? null, entry.userAgent ?? null,
-  );
+  ));
 }
 
 /** Audit helper bound to one HTTP request (actor, ip, user agent). */
@@ -45,12 +45,12 @@ function parse(row) {
   return { ...row, before: row.before && JSON.parse(row.before), after: row.after && JSON.parse(row.after) };
 }
 
-export function listAudit(db, filter, pager) {
+export async function listAudit(db, filter, pager) {
   const { sql, params } = where(filter);
-  const total = db.prepare(`SELECT COUNT(*) AS n FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id ${sql}`)
-    .get(...params).n;
-  const items = db.prepare(`${SELECT} ${sql} ORDER BY a.id DESC LIMIT ? OFFSET ?`)
-    .all(...params, pager.pageSize, pager.offset).map(parse);
+  const total = (await db.prepare(`SELECT COUNT(*) AS n FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id ${sql}`)
+    .get(...params)).n;
+  const items = (await db.prepare(`${SELECT} ${sql} ORDER BY a.id DESC LIMIT ? OFFSET ?`)
+    .all(...params, pager.pageSize, pager.offset)).map(parse);
   return pageResult(items, total, pager);
 }
 
@@ -59,9 +59,9 @@ function csvCell(value) {
   return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
-export function auditCsv(db, filter) {
+export async function auditCsv(db, filter) {
   const { sql, params } = where(filter);
-  const rows = db.prepare(`${SELECT} ${sql} ORDER BY a.id DESC LIMIT 10000`).all(...params);
+  const rows = (await db.prepare(`${SELECT} ${sql} ORDER BY a.id DESC LIMIT 10000`).all(...params));
   const header = ['id', 'at', 'actor', 'action', 'target_type', 'target_id', 'summary', 'ip'];
   const lines = rows.map((r) => [r.id, r.at, r.actor_name ?? 'system', r.action, r.target_type,
     r.target_id, r.summary, r.ip].map(csvCell).join(','));

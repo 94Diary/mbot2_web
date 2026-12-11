@@ -22,48 +22,48 @@ function validate(body, partial = false) {
   if (Object.keys(fields).length) throw badRequest('ข้อมูลประกาศไม่ถูกต้อง', fields);
 }
 
-export function listAnnouncements(db) {
-  return db.prepare('SELECT * FROM announcements ORDER BY id DESC').all().map(toApi);
+export async function listAnnouncements(db) {
+  return (await db.prepare('SELECT * FROM announcements ORDER BY id DESC').all()).map(toApi);
 }
 
-export function getAnnouncement(db, id) {
-  const row = db.prepare('SELECT * FROM announcements WHERE id = ?').get(id);
+export async function getAnnouncement(db, id) {
+  const row = (await db.prepare('SELECT * FROM announcements WHERE id = ?').get(id));
   if (!row) throw notFound('ไม่พบประกาศ');
   return toApi(row);
 }
 
-export function createAnnouncement(db, actor, body) {
+export async function createAnnouncement(db, actor, body) {
   validate(body);
-  const { lastInsertRowid } = db.prepare(`INSERT INTO announcements
+  const { lastInsertRowid } = (await db.prepare(`INSERT INTO announcements
     (text, level, audience, starts_at, ends_at, enabled, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
     body.text.trim(), body.level ?? 'info', body.audience ?? 'all', body.starts_at ?? null, body.ends_at ?? null,
     body.enabled === false ? 0 : 1, actor.id, nowIso(),
-  );
-  return getAnnouncement(db, Number(lastInsertRowid));
+  ));
+  return (await getAnnouncement(db, Number(lastInsertRowid)));
 }
 
-export function updateAnnouncement(db, id, body) {
-  const before = getAnnouncement(db, id);
+export async function updateAnnouncement(db, id, body) {
+  const before = (await getAnnouncement(db, id));
   validate({ ...before, ...body }, true);
   const next = { ...before, ...body };
-  db.prepare(`UPDATE announcements SET text = ?, level = ?, audience = ?, starts_at = ?, ends_at = ?, enabled = ?
-    WHERE id = ?`).run(next.text.trim(), next.level, next.audience, next.starts_at, next.ends_at, next.enabled ? 1 : 0, id);
-  return { before, after: getAnnouncement(db, id) };
+  (await db.prepare(`UPDATE announcements SET text = ?, level = ?, audience = ?, starts_at = ?, ends_at = ?, enabled = ?
+    WHERE id = ?`).run(next.text.trim(), next.level, next.audience, next.starts_at, next.ends_at, next.enabled ? 1 : 0, id));
+  return { before, after: (await getAnnouncement(db, id)) };
 }
 
-export function deleteAnnouncement(db, id) {
-  const before = getAnnouncement(db, id);
-  db.prepare('DELETE FROM announcements WHERE id = ?').run(id);
+export async function deleteAnnouncement(db, id) {
+  const before = (await getAnnouncement(db, id));
+  (await db.prepare('DELETE FROM announcements WHERE id = ?').run(id));
   return before;
 }
 
 /** Announcements a given viewer should see right now. */
-export function activeAnnouncements(db, viewer) {
+export async function activeAnnouncements(db, viewer) {
   const now = nowIso();
   const audiences = ['all'];
   if (viewer) audiences.push('members');
   if (viewer?.role === 'admin') audiences.push('admins');
-  return db.prepare(`SELECT id, text, level, audience FROM announcements
+  return (await db.prepare(`SELECT id, text, level, audience FROM announcements
     WHERE enabled = 1 AND (starts_at IS NULL OR starts_at <= ?) AND (ends_at IS NULL OR ends_at >= ?)
-    AND audience IN (${audiences.map(() => '?').join(',')}) ORDER BY id DESC`).all(now, now, ...audiences);
+    AND audience IN (${audiences.map(() => '?').join(',')}) ORDER BY id DESC`).all(now, now, ...audiences));
 }

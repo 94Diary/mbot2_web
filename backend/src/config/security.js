@@ -20,10 +20,11 @@ export function readConfig(env) {
     host,
     port: Number(env.PORT || 8000),
     origins,
+    databaseUrl: env.DATABASE_URL || null,
     dbPath: env.MBOT2_DB_PATH || join(process.cwd(), 'data', 'mbot2.db'),
     backupDir: env.MBOT2_BACKUP_DIR || join(process.cwd(), 'backups'),
     wsPath: env.MBOT2_WS_PATH || join(homedir(), 'ros2_ws'),
     sessionDays,
-    robotNames: (env.MBOT2_ROBOTS || 'mbot1,mbot2,mbot3').split(',').map((name) => name.trim()).filter(Boolean),
+    robotNames: (env.MBOT2_ROBOTS || 'mbot1,mbot2,mbot3,mbot4,mbot5').split(',').map((name) => name.trim()).filter(Boolean),
   };
 }

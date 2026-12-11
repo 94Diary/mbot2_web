@@ -35,8 +35,8 @@ const VALIDATORS = {
 export const PUBLIC_SETTINGS = ['title', 'tagline', 'registration', 'maintenance', 'description', 'noindex',
   'contact_email', 'contact_line', 'contact_phone', 'contact_github'];
 
-export function getSettings(db) {
-  const rows = db.prepare('SELECT key, value FROM site_settings').all();
+export async function getSettings(db) {
+  const rows = (await db.prepare('SELECT key, value FROM site_settings').all());
   const stored = Object.fromEntries(rows.map((row) => [row.key, JSON.parse(row.value)]));
   return { ...DEFAULT_SETTINGS, ...stored };
 }
@@ -51,10 +51,10 @@ export function validateSettings(patch) {
   return Object.keys(fields).length ? fields : null;
 }
 
-export function setSettings(db, patch) {
+export async function setSettings(db, patch) {
   const upsert = db.prepare(
     'INSERT INTO site_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
   );
-  for (const [key, value] of Object.entries(patch)) upsert.run(key, JSON.stringify(value));
-  return getSettings(db);
+  for (const [key, value] of Object.entries(patch)) await upsert.run(key, JSON.stringify(value));
+  return (await getSettings(db));
 }

@@ -23,3 +23,15 @@ test('bad JSON is kept as a parse-error event, not a team state', () => {
   assert.equal(store.team().received_at, null);
   assert.equal(store.events()[0].data.parse_error, true);
 });
+
+test('goals report partial discovery while the legacy goal is still null', () => {
+  const store = new TelemetryStore();
+  store.ingest('/maze_team/state', JSON.stringify({
+    goal: null, goals: [{ x: 1, y: 2, robot: 'mbot4' }], goal_count: 2,
+  }));
+  const result = store.goals();
+  assert.equal(result.found, true);
+  assert.equal(result.found_count, 1);
+  assert.equal(result.expected_count, 2);
+  assert.equal(result.all_found, false);
+});

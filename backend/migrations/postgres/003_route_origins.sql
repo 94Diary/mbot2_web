@@ -1,0 +1,5 @@
+BEGIN;
+SET LOCAL search_path = mbot2, pg_catalog;
+ALTER TABLE mission_routes ADD COLUMN IF NOT EXISTS start_x DOUBLE PRECISION;
+ALTER TABLE mission_routes ADD COLUMN IF NOT EXISTS start_y DOUBLE PRECISION;
+COMMIT;

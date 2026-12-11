@@ -35,7 +35,7 @@ export function formatRobotLog(message, robotNames) {
   return `${level} ${robot}: ${message.msg}`;
 }
 
-export async function startRosBridge(store, robotNames = ['mbot1', 'mbot2', 'mbot3']) {
+export async function startRosBridge(store, robotNames = ['mbot1', 'mbot2', 'mbot3', 'mbot4', 'mbot5']) {
   let rclnodejs;
   try {
     ({ default: rclnodejs } = await import('rclnodejs'));

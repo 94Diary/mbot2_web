@@ -7,7 +7,7 @@ import { useToast } from '../../lib/toast.jsx';
 import { useAsync } from '../../lib/useAsync.js';
 import { Button, ErrorNotice, Notice, Segmented, Select, Skeleton, ToggleRow } from '../../ui/index.js';
 
-const SUPPORTED = { mbot2_seed7_maze: 'สนามหลักของทีม (seed 7)', Map1: 'ตาราง 16×16 ชุด 1', Map1_Walled: 'ตาราง 16×16 ชุด 1 มีกำแพง', Map2: 'ตาราง 16×16 ชุด 2 (2 เป้าหมาย)' };
+const SUPPORTED = { mbot2_seed7_maze: 'สนามหลักของทีม (1 เป้าหมาย)', Map1_Walled: 'ตาราง 16×16 มีกำแพง (1 เป้าหมาย)', MapSwarm1: 'สนามทีม 5 ตัว (2 เป้าหมาย)', MapReal1: 'สนามขนาดเล็ก (1 เป้าหมาย)' };
 
 function SimForm({ worlds, disabled, onStarted }) {
   const toast = useToast();
@@ -44,7 +44,7 @@ function SimForm({ worlds, disabled, onStarted }) {
       <div className="field">
         <span>จำนวนหุ่น</span>
         <Segmented label="จำนวนหุ่น" value={form.count} onChange={(count) => set({ count })}
-          options={[{ value: 2, label: '2 ตัว' }, { value: 3, label: '3 ตัว (ใช้แรมเยอะ)' }]} />
+          options={[1, 2, 3, 4, 5].map((count) => ({ value: count, label: `${count} ตัว` }))} />
       </div>
       <Select label="สนามในซิม" value={form.world} onChange={(e) => set({ world: e.target.value })}
         hint="ไฟล์ .sdf ใน mbot2_description/worlds"

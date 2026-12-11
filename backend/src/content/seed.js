@@ -1,6 +1,6 @@
 // โครงบทเรียน 13 บทจาก docs/pages-and-flows.md · ทีมเติมเนื้อหาจริงในหลังบ้าน
 // (ใส่เฉพาะตอนตาราง lessons ว่าง จึงไม่ทับสิ่งที่ทีมแก้แล้ว)
-import { nowIso } from '../db/index.js';
+import { nowIso, transaction } from '../db/index.js';
 
 const LESSONS = [
   ['intro', 'รู้จักโปรเจกต์', 'หุ่นทำอะไร และทำไมต้องเป็นฝูง', 'published',
@@ -37,13 +37,16 @@ function outline(summary, sections) {
   return parts.join('\n');
 }
 
-export function seedLessons(db) {
-  if (db.prepare('SELECT COUNT(*) AS n FROM lessons').get().n > 0) return 0;
-  const now = nowIso();
-  const insert = db.prepare(`INSERT INTO lessons (ord, slug, title, summary, body, status, audience, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'all', ?, ?)`);
-  LESSONS.forEach(([slug, title, summary, status, sections], i) => {
-    insert.run(i + 1, slug, title, summary, outline(summary, sections), status, now, now);
+export async function seedLessons(db) {
+  return transaction(db, async () => {
+    if (db.kind === 'postgres') await db.query("SELECT pg_advisory_xact_lock(hashtext('mbot2_seed_lessons'))");
+    if ((await db.prepare('SELECT COUNT(*) AS n FROM lessons').get()).n > 0) return 0;
+    const now = nowIso();
+    const insert = db.prepare(`INSERT INTO lessons (ord, slug, title, summary, body, status, audience, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'all', ?, ?)`);
+    for (const [i, [slug, title, summary, status, sections]] of LESSONS.entries()) {
+      await insert.run(i + 1, slug, title, summary, outline(summary, sections), status, now, now);
+    }
+    return LESSONS.length;
   });
-  return LESSONS.length;
 }

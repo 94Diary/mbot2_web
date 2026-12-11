@@ -33,7 +33,7 @@ test('launch argv is fixed and only carries validated values', () => {
 test('validateStart rejects anything outside the table', () => {
   assert.deepEqual(validateStart({ count: 3, world: 'Map1', build: true }, WORLDS),
     { count: 3, world: 'Map1', build: true, headless: false });
-  for (const body of [{ count: 4, world: 'Map1' }, { count: 2, world: '../x' }, { count: 2, world: 'nope' },
+  for (const body of [{ count: 6, world: 'Map1' }, { count: 2, world: '../x' }, { count: 2, world: 'nope' },
     { count: 2, world: 'Map1', headless: 'yes' }, null]) {
     assert.throws(() => validateStart(body, WORLDS), (error) => error.status === 400);
   }
@@ -168,4 +168,15 @@ test('build-only runs colcon, returns to idle with build done, and blocks a seco
   assert.equal(runner.state().steps.build, 'done');
   assert.ok(runner.state().last_build_at);
   assert.equal(fake.calls.length, 1, 'no launch after build-only');
+});
+
+test('all tester robot counts can launch the two-goal world', () => {
+  for (const count of [1, 2, 3, 4, 5]) {
+    const options = validateStart({ count, world: 'MapSwarm1' }, ['MapSwarm1']);
+    assert.ok(launchArgv(options).includes(`robot_count:=${count}`));
+    assert.ok(launchArgv(options).includes('world:=MapSwarm1'));
+  }
+  for (const count of [0, 6, 2.5]) {
+    assert.throws(() => validateStart({ count, world: 'MapSwarm1' }, ['MapSwarm1']));
+  }
 });

@@ -141,7 +141,7 @@ test('suspended user socket rejected and closed', async () => {
   // ทำให้รอบตรวจ session ถัดไปเกิดทันที
   const original = Date.now;
   Date.now = () => original() + 60000;
-  try { t.app.broadcast(); } finally { Date.now = original; }
+  try { await t.app.broadcast(); } finally { Date.now = original; }
   assert.equal(await closed, 4401);
   assert.equal((await openSocket(s.cookie())).status, 401);
 });
@@ -149,7 +149,7 @@ test('suspended user socket rejected and closed', async () => {
 test('maintenance mode blocks members but not admins', async () => {
   const admin = await makeUser(t.db, 'boss', { role: 'admin' });
   const a = await loggedIn(t.base, admin);
-  setSettings(t.db, { maintenance: true });
+  await setSettings(t.db, { maintenance: true });
   try {
     assert.equal((await c.get('/api/v1/missions')).status, 503);
     assert.equal((await c.get('/api/v1/missions')).body.error.code, 'MAINTENANCE');
@@ -157,6 +157,6 @@ test('maintenance mode blocks members but not admins', async () => {
     assert.equal((await client(t.base).get('/api/v1/site')).body.maintenance, true);
     assert.equal((await a.get('/api/v1/missions')).status, 200);
   } finally {
-    setSettings(t.db, { maintenance: false });
+    await setSettings(t.db, { maintenance: false });
   }
 });

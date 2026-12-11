@@ -7,8 +7,8 @@ export function sessionToken(req) {
 }
 
 export function attachUser(db) {
-  return (req, _res, next) => {
-    req.user = userForToken(db, sessionToken(req));
+  return async (req, _res, next) => {
+    req.user = (await userForToken(db, sessionToken(req)));
     next();
   };
 }
