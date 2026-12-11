@@ -132,3 +132,19 @@ id · at · kind (`auto`, `manual`) · size_bytes · locations (`[local, externa
 
 ## agent_releases
 version · released_at · notes · checksum · min_supported (bool)
+
+## Mission route analytics
+
+เพิ่ม migration PostgreSQL 002_mission_route_analytics.sql และ 003_route_origins.sql
+รวมตารางใน schema mbot2 เป็น 20 ตาราง
+
+- mission_goals — เป้าหมายรายภารกิจ พิกัด ผู้พบ เวลา backend พบ และ goal_key ที่คงที่ในรอบนั้น
+- mission_routes — แผนรายหุ่น ลำดับแยก จุดเริ่มจริง node/x/y เป้าหมาย revision และระยะทางคาดการณ์
+- route_runs — ผลวิ่งแต่ละครั้ง เวลา ระยะทางที่สังเกตได้ ผลลัพธ์ ชนิดนาฬิกา และแหล่งการวัด
+- mission_phase_events — เวลาเปลี่ยนโหมดทั้งทีมและรายหุ่น
+
+missions เพิ่ม expected_goal_count, current_phase, exploration_completed_at,
+all_goals_found_at ส่วน mission_robots เพิ่ม assigned_goal_id และ reached_goal_id
+เป้าหมายและเส้นทางอ้างข้ามภารกิจไม่ได้
+ข้อมูลเส้นทางทั้งหมดบันทึกพร้อมภารกิจเมื่อผู้ใช้กดบันทึกหลังจบรอบ
+ไฟล์สำรองเก่าสามารถกู้คืนได้ โดยฟิลด์ analytics ที่ยังไม่มีจะเป็นค่าเริ่มต้นหรือ null

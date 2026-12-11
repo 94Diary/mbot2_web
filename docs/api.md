@@ -102,3 +102,32 @@ REST + JSON · prefix `/api/v1` · auth ด้วย session cookie (HttpOnly, S
 ## โหมดปิดปรับปรุง
 
 เปิดอยู่ → ทุก endpoint ยกเว้น `/auth/*`, `/site` ตอบ `503 MAINTENANCE` สำหรับคนที่ไม่ใช่ผู้ดูแล
+
+## ข้อมูลเป้าหมายและเส้นทางของภารกิจ
+
+ต้องล็อกอิน ใช้ session cookie เดิมของเว็บ
+ข้อมูลต่อไปนี้อ่านได้เฉพาะเจ้าของภารกิจหรือผู้ดูแลที่มีสิทธิ์ดูข้อมูล
+
+- GET /api/v1/mission/current — analysis ของภารกิจที่กำลังบันทึกใน RAM
+- GET /api/v1/missions/:id — รายละเอียดเดิมพร้อม analysis
+- GET /api/v1/missions/:id/goals — { items } ของเป้าหมายที่บันทึกไว้
+- GET /api/v1/missions/:id/routes — { items, runs } ของเส้นทางและผลวิ่ง
+- GET /api/v1/missions/:id/route-comparison — { groups, incomparable_runs }
+
+analysis มี expected_goal_count, current_phase, exploration_completed_at,
+all_goals_found_at, goals, routes, runs และ phases
+เมื่อ POST /api/v1/mission/save หลังจบรอบ จะบันทึกข้อมูลนี้พร้อมภารกิจใน transaction เดียว
+
+groups เปรียบเทียบเฉพาะ runs ที่ result = reached และมีจุดเริ่ม node/x/y,
+goal_id, clock_type และ measurement_source ตรงกัน
+แต่ละ route มี successful_runs, avg_elapsed_s, best_elapsed_s,
+avg_elapsed_speed_mps และ avg_moving_speed_mps
+ระยะทางหรือเวลาที่ไม่ทราบเป็น null และไม่ถูกนำไปเฉลี่ยความเร็ว
+รายการที่ระบุจุดเริ่มหรือเป้าหมายไม่ได้จะอยู่ใน incomparable_runs
+
+ตัวบันทึกปัจจุบันใช้ clock_type=wall และ measurement_source=backend_observed
+เวลาเริ่ม/จบคือเวลาที่ backend สังเกตข้อความ ไม่ใช่เวลาจำลองจาก /clock
+moving_s และ waiting_s เป็น null จนมีแหล่งข้อมูลที่วัดได้จริง
+estimated_duration_s เป็น null เมื่อ planner ไม่ส่งมา
+exploration_completed_at ตั้งได้เมื่อ ROS ส่ง exploration_complete=true
+การพบเป้าหมายครบไม่ทำให้ถือว่าสำรวจทางเดินครบโดยอัตโนมัติ

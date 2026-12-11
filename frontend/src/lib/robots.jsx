@@ -6,6 +6,8 @@ export const DEFAULT_ROBOTS = {
   mbot1: { display_name: 'MBOT-1', color: '#FF6B1A' },
   mbot2: { display_name: 'MBOT-2', color: '#1B9BD1' },
   mbot3: { display_name: 'MBOT-3', color: '#B6E33C' },
+  mbot4: { display_name: 'MBOT-4', color: '#8B7CF6' },
+  mbot5: { display_name: 'MBOT-5', color: '#FF5FA2' },
 };
 export const SWATCHES = ['#FF6B1A', '#1B9BD1', '#B6E33C', '#8B7CF6', '#FF5FA2', '#2EC4B6', '#FFD23F', '#E5484D'];
 
