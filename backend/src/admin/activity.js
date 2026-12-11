@@ -13,11 +13,11 @@ const RANGES = { today: 1, '7d': 7, all: null };
 export const categoryOf = (action) => CATEGORIES.find(([, , re]) => re.test(action))?.[0] ?? 'system';
 export const isRange = (r) => Object.hasOwn(RANGES, r);
 
-export function activity(db, { range = '7d', q = '', actor = '', category = '', failed = false }) {
+export async function activity(db, { range = '7d', q = '', actor = '', category = '', failed = false }) {
   const days = RANGES[range];
   const since = days ? new Date(Date.now() - days * 86400000).toISOString() : '0000';
-  const rows = db.prepare(`SELECT a.*, u.display_name AS actor_name, u.avatar_color AS actor_color FROM audit_log a
-    LEFT JOIN users u ON u.id = a.actor_id WHERE a.at >= ? ORDER BY a.id DESC LIMIT 2000`).all(since)
+  const rows = (await db.prepare(`SELECT a.*, u.display_name AS actor_name, u.avatar_color AS actor_color FROM audit_log a
+    LEFT JOIN users u ON u.id = a.actor_id WHERE a.at >= ? ORDER BY a.id DESC LIMIT 2000`).all(since))
     .map((r) => ({ ...r, category: categoryOf(r.action), ok: !FAILED.test(r.action),
       before: r.before && JSON.parse(r.before), after: r.after && JSON.parse(r.after) }));
   const text = q.trim().toLowerCase();

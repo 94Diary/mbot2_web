@@ -1,7 +1,7 @@
 import { badRequest } from '../http.js';
 
 // ตารางคำสั่งที่อนุญาตทั้งหมด · ห้ามเพิ่มคำสั่งที่รับค่าอิสระ
-export const ROBOT_COUNTS = [2, 3];
+export const ROBOT_COUNTS = [1, 2, 3, 4, 5];
 export const BUILD_ARGV = Object.freeze([
   'colcon', 'build', '--packages-select', 'mbot2_control', 'mbot2_description', '--symlink-install',
 ]);
@@ -16,7 +16,7 @@ export function validateStart(body, worlds) {
   const input = body ?? {};
   const fields = {};
   const count = Number(input.count);
-  if (!ROBOT_COUNTS.includes(count)) fields.count = 'จำนวนหุ่นต้องเป็น 2 หรือ 3';
+  if (!ROBOT_COUNTS.includes(count)) fields.count = 'จำนวนหุ่นต้องเป็น 1 ถึง 5';
   if (typeof input.world !== 'string' || !worlds.includes(input.world)) fields.world = 'เลือกสนามจากรายการ';
   for (const key of ['build', 'headless']) {
     if (input[key] !== undefined && typeof input[key] !== 'boolean') fields[key] = 'ต้องเป็นเปิด/ปิด';

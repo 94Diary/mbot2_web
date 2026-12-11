@@ -7,7 +7,7 @@ import { MIN_PASSWORD_LENGTH } from '../src/auth/passwords.js';
 import { EMAIL_RE, createUser, findUserByEmail } from '../src/auth/users.js';
 import { readConfig } from '../src/config/security.js';
 import { writeAudit } from '../src/db/audit.js';
-import { openDb } from '../src/db/index.js';
+import { openConfiguredDb } from '../src/db/index.js';
 
 try { loadEnvFile(); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 
@@ -25,12 +25,12 @@ if (password.length < MIN_PASSWORD_LENGTH) {
   process.exit(1);
 }
 
-const db = openDb(readConfig(process.env).dbPath);
-if (findUserByEmail(db, values.email)) {
+const db = await openConfiguredDb(readConfig(process.env));
+if (await findUserByEmail(db, values.email)) {
   console.error('อีเมลนี้มีบัญชีอยู่แล้ว');
   process.exit(1);
 }
 const user = await createUser(db, { email: values.email, displayName: values.name, password, role: 'admin', isOwner: true });
-writeAudit(db, { action: 'user.create_owner', targetType: 'user', targetId: user.id, summary: `สร้างเจ้าของระบบ ${user.display_name} จาก CLI` });
+await writeAudit(db, { action: 'user.create_owner', targetType: 'user', targetId: user.id, summary: `สร้างเจ้าของระบบ ${user.display_name} จาก CLI` });
 console.log(`สร้างเจ้าของระบบแล้ว: ${user.email}`);
-db.close();
+await db.close();

@@ -190,3 +190,61 @@ CREATE TABLE IF NOT EXISTS backups (
   restore_tested_at TEXT,
   restore_test_result TEXT
 );
+
+CREATE TABLE IF NOT EXISTS mission_goals (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ mission_id INTEGER NOT NULL REFERENCES missions(id) ON DELETE CASCADE,
+ goal_key TEXT NOT NULL,
+ x REAL NOT NULL,
+ y REAL NOT NULL,
+ found_by TEXT,
+ found_at TEXT,
+ UNIQUE (mission_id, goal_key),
+ UNIQUE (mission_id, id)
+);
+CREATE TABLE IF NOT EXISTS mission_routes (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ mission_id INTEGER NOT NULL REFERENCES missions(id) ON DELETE CASCADE,
+ route_key TEXT NOT NULL,
+ robot_ns TEXT NOT NULL,
+ goal_id INTEGER,
+ start_node INTEGER,
+ graph_revision INTEGER,
+ plan_id INTEGER,
+ nodes TEXT NOT NULL DEFAULT '[]',
+ planned_distance_m REAL CHECK (planned_distance_m >= 0),
+ estimated_duration_s REAL CHECK (estimated_duration_s >= 0),
+ UNIQUE (mission_id, route_key),
+ UNIQUE (mission_id, id),
+ FOREIGN KEY (mission_id, goal_id) REFERENCES mission_goals(mission_id, id)
+);
+CREATE TABLE IF NOT EXISTS route_runs (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ mission_id INTEGER NOT NULL REFERENCES missions(id) ON DELETE CASCADE,
+ route_id INTEGER NOT NULL,
+ robot_ns TEXT NOT NULL,
+ goal_id INTEGER,
+ started_at TEXT NOT NULL,
+ ended_at TEXT,
+ elapsed_s REAL CHECK (elapsed_s >= 0),
+ actual_distance_m REAL CHECK (actual_distance_m >= 0),
+ moving_s REAL CHECK (moving_s >= 0),
+ waiting_s REAL CHECK (waiting_s >= 0),
+ result TEXT CHECK (result IN ('reached', 'replanned', 'stopped', 'lost_contact')),
+ clock_type TEXT NOT NULL DEFAULT 'wall' CHECK (clock_type IN ('wall', 'sim')),
+ measurement_source TEXT NOT NULL DEFAULT 'backend_observed' CHECK (measurement_source IN ('backend_observed', 'robot_reported')),
+ FOREIGN KEY (mission_id, route_id) REFERENCES mission_routes(mission_id, id),
+ FOREIGN KEY (mission_id, goal_id) REFERENCES mission_goals(mission_id, id)
+);
+CREATE TABLE IF NOT EXISTS mission_phase_events (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ mission_id INTEGER NOT NULL REFERENCES missions(id) ON DELETE CASCADE,
+ robot_ns TEXT,
+ phase TEXT NOT NULL,
+ at TEXT NOT NULL,
+ reason TEXT
+);
+
+CREATE INDEX IF NOT EXISTS mission_routes_goal ON mission_routes(mission_id, goal_id);
+CREATE INDEX IF NOT EXISTS route_runs_route ON route_runs(mission_id, route_id, clock_type, result);
+CREATE INDEX IF NOT EXISTS mission_phase_events_order ON mission_phase_events(mission_id, at, id);

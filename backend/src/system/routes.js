@@ -21,23 +21,26 @@ function diskInfo(dir) {
 export function createSystemRouter({ db, store, runner, backupDir, wsPath, listWorlds, envInfo }) {
   const router = Router();
 
-  router.get('/admin/system', requirePerm('dash.view'), (_req, res) => {
-    const pageCount = db.prepare('PRAGMA page_count').get().page_count;
-    const pageSize = db.prepare('PRAGMA page_size').get().page_size;
-    const lastBackup = listBackups(db).find((b) => b.kind !== 'pre-restore') ?? null;
+  router.get('/admin/system', requirePerm('dash.view'), async (_req, res) => {
+    const database = db.kind === 'postgres'
+      ? { ok: (await db.query('SELECT 1 AS ok')).rows[0].ok === 1,
+          size_bytes: Number((await db.query('SELECT pg_database_size(current_database()) AS n')).rows[0].n) }
+      : { ok: (await db.prepare('PRAGMA quick_check').get()).quick_check === 'ok',
+          size_bytes: (await db.prepare('PRAGMA page_count').get()).page_count * (await db.prepare('PRAGMA page_size').get()).page_size };
+    const lastBackup = (await listBackups(db)).find((b) => b.kind !== 'pre-restore') ?? null;
     const since = new Date(Date.now() - 86400000).toISOString();
     res.json({
       server: { ok: true, uptime_s: Math.round((Date.now() - startedAt) / 1000), node: process.version, pid: process.pid },
-      database: { ok: db.prepare('PRAGMA quick_check').get().quick_check === 'ok', size_bytes: pageCount * pageSize },
+      database,
       disk: diskInfo(backupDir),
       ros: store.health(),
       sim: runner.state(),
       backup: lastBackup,
       missions_24h: {
-        saved: db.prepare('SELECT COUNT(*) AS n FROM missions WHERE started_at >= ?').get(since).n,
-        users: db.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM missions WHERE started_at >= ?').get(since).n,
+        saved: Number((await db.prepare('SELECT COUNT(*) AS n FROM missions WHERE started_at >= ?').get(since)).n),
+        users: Number((await db.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM missions WHERE started_at >= ?').get(since)).n),
       },
-      messages_new: db.prepare("SELECT COUNT(*) AS n FROM contact_messages WHERE status = 'new'").get().n,
+      messages_new: Number((await db.prepare("SELECT COUNT(*) AS n FROM contact_messages WHERE status = 'new'").get()).n),
     });
   });
 
@@ -58,26 +61,26 @@ export function createSystemRouter({ db, store, runner, backupDir, wsPath, listW
     });
   });
 
-  router.get('/admin/backups', requirePerm('backup.run'), (_req, res) => res.json({ items: listBackups(db), dir: backupDir }));
+  router.get('/admin/backups', requirePerm('backup.run'), async (_req, res) => res.json({ items: await listBackups(db), dir: backupDir }));
 
-  router.post('/admin/backups', requirePerm('backup.run'), (req, res) => {
-    const backup = createBackup(db, backupDir, 'manual');
-    auditFor(db, req)({ action: 'backup.run', targetType: 'backup', targetId: backup.id,
+  router.post('/admin/backups', requirePerm('backup.run'), async (req, res) => {
+    const backup = await createBackup(db, backupDir, 'manual');
+    await auditFor(db, req)({ action: 'backup.run', targetType: 'backup', targetId: backup.id,
       summary: backup.ok ? `สำรองข้อมูลทันที (${backup.file})` : `สำรองข้อมูลไม่สำเร็จ: ${backup.error}` });
     res.status(backup.ok ? 201 : 500).json(backup);
   });
 
-  router.post('/admin/backups/:id/test-restore', requirePerm('backup.run'), (req, res) => {
-    const result = testRestore(db, backupDir, Number(req.params.id));
-    auditFor(db, req)({ action: 'backup.test', targetType: 'backup', targetId: req.params.id,
+  router.post('/admin/backups/:id/test-restore', requirePerm('backup.run'), async (req, res) => {
+    const result = await testRestore(db, backupDir, Number(req.params.id));
+    await auditFor(db, req)({ action: 'backup.test', targetType: 'backup', targetId: req.params.id,
       summary: `ทดสอบกู้ข้อมูลรอบ #${req.params.id}: ${result.ok ? 'ผ่าน' : 'ไม่ผ่าน'}`, after: result });
     res.json(result);
   });
 
-  router.post('/admin/backups/:id/restore', requirePerm('backup.restore'), (req, res) => {
+  router.post('/admin/backups/:id/restore', requirePerm('backup.restore'), async (req, res) => {
     if (req.body?.confirm !== 'กู้คืน') throw badRequest('พิมพ์คำว่า “กู้คืน” เพื่อยืนยัน', { confirm: 'พิมพ์ กู้คืน' });
-    const out = restoreBackup(db, backupDir, Number(req.params.id));
-    auditFor(db, req)({ action: 'backup.restore', targetType: 'backup', targetId: req.params.id,
+    const out = await restoreBackup(db, backupDir, Number(req.params.id));
+    await auditFor(db, req)({ action: 'backup.restore', targetType: 'backup', targetId: req.params.id,
       summary: `กู้คืนข้อมูลจากรอบ #${req.params.id} (สำรองก่อนกู้ไว้ที่ #${out.safety.id})` });
     res.json(out);
   });

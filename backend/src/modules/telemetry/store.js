@@ -112,13 +112,16 @@ export class TelemetryStore extends EventEmitter {
   }
 
   goals() {
-    const { goal } = this.teamData;
-    const items = goal ? [copy(goal)] : [];
+    const { goal, goals, goal_count: goalCount } = this.teamData;
+    const items = Array.isArray(goals) ? copy(goals) : goal ? [copy(goal)] : [];
+    const expectedCount = Number.isInteger(goalCount) && goalCount > 0 ? goalCount : 1;
     return {
       received_at: this.teamReceivedAt,
       fresh: this.health().team_state_fresh,
       found: items.length > 0,
       found_count: items.length,
+      expected_count: expectedCount,
+      all_found: items.length >= expectedCount,
       items,
     };
   }

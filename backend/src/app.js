@@ -59,8 +59,8 @@ export function createApp({
   api.use(express.json({ limit: '100kb' }));
   api.use(attachUser(db));
 
-  api.get('/site', (_req, res) => {
-    const settings = getSettings(db);
+  api.get('/site', async (_req, res) => {
+    const settings = await getSettings(db);
     res.json(Object.fromEntries(PUBLIC_SETTINGS.map((key) => [key, settings[key]])));
   });
   // สถานะสั้นๆ ให้หน้าแรกแสดง “ROS เชื่อมต่อแล้ว · หุ่นออนไลน์ N ตัว” (ไม่มีข้อมูลส่วนตัว)
@@ -73,7 +73,7 @@ export function createApp({
       robots_online: sim.state === 'running' && health.team_state_fresh ? Object.keys(store.teamData.robots ?? {}).length : 0,
     });
   });
-  api.get('/announcements/active', (req, res) => res.json({ items: activeAnnouncements(db, req.user) }));
+  api.get('/announcements/active', async (req, res) => res.json({ items: await activeAnnouncements(db, req.user) }));
   api.use(createAuthRouter(db, { sessionDays }));
   api.use(maintenanceGate(db));
   api.use(createContentRouter({ db }));
@@ -98,21 +98,27 @@ export function createApp({
     socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   };
 
-  server.on('upgrade', (request, socket, head) => {
+  async function upgrade(request, socket, head) {
     if (request.url !== '/ws/telemetry' || !originPolicy.allows(request.headers.origin)) {
       socket.destroy();
       return;
     }
     const token = sessionToken(request);
-    const user = userForToken(db, token);
+    const user = await userForToken(db, token);
     if (token && !user) return rejectUpgrade(socket, 401, 'Unauthorized'); // session หมดอายุ/ถูกระงับ
     if (!can(user, 'console.view')) return rejectUpgrade(socket, user ? 403 : 401, user ? 'Forbidden' : 'Unauthorized');
-    if (getSettings(db).maintenance && !can(user, 'admin.access')) return rejectUpgrade(socket, 503, 'Service Unavailable');
+    if ((await getSettings(db)).maintenance && !can(user, 'admin.access')) return rejectUpgrade(socket, 503, 'Service Unavailable');
     return sockets.handleUpgrade(request, socket, head, (client) => {
       client.sessionToken = user ? token : null;
       client.checkedAt = Date.now();
       client.send(JSON.stringify({ type: 'hello', logs: store.logs(200), lines: runner.recentLines(200) }));
       client.send(JSON.stringify(service.snapshot()));
+    });
+  }
+  server.on('upgrade', (request, socket, head) => {
+    upgrade(request, socket, head).catch((error) => {
+      console.error('WebSocket authentication failed:', error.code || error.name);
+      socket.destroy();
     });
   });
 
@@ -122,27 +128,38 @@ export function createApp({
   store.on('log', (item) => pendingLogs.push(item));
   runner.on('line', (line) => pendingLines.push(line));
 
-  const broadcast = () => {
-    const now = Date.now();
-    const messages = [];
-    if (pendingLogs.length) messages.push(JSON.stringify({ type: 'log', items: pendingLogs }));
-    if (pendingLines.length) messages.push(JSON.stringify({ type: 'simlog', lines: pendingLines }));
-    messages.push(JSON.stringify(service.snapshot()));
-    pendingLogs = [];
-    pendingLines = [];
-    for (const client of sockets.clients) {
-      if (client.readyState !== 1) continue;
-      if (now - client.checkedAt > RECHECK_SESSION_MS) {
-        client.checkedAt = now;
-        if (client.sessionToken && !userForToken(db, client.sessionToken)) {
-          client.close(4401, 'session ended');
-          continue;
+  let broadcasting = false;
+  const broadcast = async () => {
+    if (broadcasting) return;
+    broadcasting = true;
+    try {
+      const now = Date.now();
+      const messages = [];
+      if (pendingLogs.length) messages.push(JSON.stringify({ type: 'log', items: pendingLogs }));
+      if (pendingLines.length) messages.push(JSON.stringify({ type: 'simlog', lines: pendingLines }));
+      messages.push(JSON.stringify(service.snapshot()));
+      pendingLogs = [];
+      pendingLines = [];
+      for (const client of sockets.clients) {
+        if (client.readyState !== 1) continue;
+        if (now - client.checkedAt > RECHECK_SESSION_MS) {
+          client.checkedAt = now;
+          if (client.sessionToken && !(await userForToken(db, client.sessionToken))) {
+            client.close(4401, 'session ended');
+            continue;
+          }
         }
+        for (const message of messages) client.send(message);
       }
-      for (const message of messages) client.send(message);
+    } finally {
+      broadcasting = false;
     }
   };
-  const timer = setInterval(broadcast, TICK_MS);
+  const tick = () => broadcast().catch((error) => {
+    console.error('WebSocket session check failed:', error.code || error.name);
+    for (const client of sockets.clients) if (client.sessionToken) client.close(1011, 'session check failed');
+  });
+  const timer = setInterval(tick, TICK_MS);
   timer.unref();
 
   return {

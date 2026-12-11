@@ -27,7 +27,7 @@ export function createRateLimiter(limit, windowMs, now = () => Date.now()) {
 export function createContactRouter({ db, rateLimit = createRateLimiter(LIMIT_PER_HOUR, HOUR_MS) }) {
   const router = Router();
 
-  router.post('/contact', (req, res) => {
+  router.post('/contact', async (req, res) => {
     const b = req.body ?? {};
     // honeypot: ช่องที่คนมองไม่เห็น บอทกรอก → ตอบเหมือนสำเร็จแต่ไม่เก็บ
     if (typeof b.website === 'string' && b.website.trim()) return res.status(201).json({ ok: true });
@@ -39,54 +39,54 @@ export function createContactRouter({ db, rateLimit = createRateLimiter(LIMIT_PE
     if (b.human !== true) fields.human = 'ติ๊กว่าคุณไม่ใช่บอท';
     if (Object.keys(fields).length) throw badRequest('กรอกข้อมูลให้ครบ', fields);
     if (!rateLimit(req.ip)) throw new HttpError(429, 'RATE_LIMITED', 'ส่งบ่อยเกินไป ลองใหม่ในอีกหนึ่งชั่วโมง');
-    db.prepare(`INSERT INTO contact_messages (name, email, topic, message, user_id, ip, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`).run(b.name.trim(), b.email.trim(), b.topic, b.message.trim(), req.user?.id ?? null, req.ip, nowIso());
+    (await db.prepare(`INSERT INTO contact_messages (name, email, topic, message, user_id, ip, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`).run(b.name.trim(), b.email.trim(), b.topic, b.message.trim(), req.user?.id ?? null, req.ip, nowIso()));
     return res.status(201).json({ ok: true });
   });
 
-  router.post('/consent', (req, res) => {
+  router.post('/consent', async (req, res) => {
     const c = req.body?.choices;
     if (!c || typeof c.prefs !== 'boolean' || typeof c.analytics !== 'boolean') throw badRequest('รูปแบบความยินยอมไม่ถูกต้อง');
     const anonId = typeof req.body.anon_id === 'string' && /^[a-f0-9-]{36}$/.test(req.body.anon_id) ? req.body.anon_id : randomUUID();
     const choices = { necessary: true, prefs: c.prefs, analytics: c.analytics };
-    db.prepare('INSERT INTO consent_records (user_id, anon_id, choices, policy_version, at, ip) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(req.user?.id ?? null, anonId, JSON.stringify(choices), POLICY_VERSION, nowIso(), req.ip);
+    (await db.prepare('INSERT INTO consent_records (user_id, anon_id, choices, policy_version, at, ip) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(req.user?.id ?? null, anonId, JSON.stringify(choices), POLICY_VERSION, nowIso(), req.ip));
     res.status(201).json({ anon_id: anonId, choices, policy_version: POLICY_VERSION });
   });
 
   // ===== หลังบ้าน: กล่องข้อความ =====
-  router.get('/admin/messages', requirePerm('users.view'), (req, res) => {
+  router.get('/admin/messages', requirePerm('users.view'), async (req, res) => {
     const pager = readPage(req.query);
     if (!pager) throw badRequest('page_size ต้องเป็น 10, 20, 30 หรือ 50');
     const status = ['new', 'done'].includes(req.query.status) ? req.query.status : null;
     const where = status ? 'WHERE m.status = ?' : '';
     const params = status ? [status] : [];
-    const total = db.prepare(`SELECT COUNT(*) AS n FROM contact_messages m ${where}`).get(...params).n;
-    const items = db.prepare(`SELECT m.*, u.display_name AS handled_by_name FROM contact_messages m
-      LEFT JOIN users u ON u.id = m.handled_by ${where} ORDER BY m.id DESC LIMIT ? OFFSET ?`).all(...params, pager.pageSize, pager.offset);
-    const unread = db.prepare("SELECT COUNT(*) AS n FROM contact_messages WHERE status = 'new'").get().n;
+    const total = (await db.prepare(`SELECT COUNT(*) AS n FROM contact_messages m ${where}`).get(...params)).n;
+    const items = (await db.prepare(`SELECT m.*, u.display_name AS handled_by_name FROM contact_messages m
+      LEFT JOIN users u ON u.id = m.handled_by ${where} ORDER BY m.id DESC LIMIT ? OFFSET ?`).all(...params, pager.pageSize, pager.offset));
+    const unread = (await db.prepare("SELECT COUNT(*) AS n FROM contact_messages WHERE status = 'new'").get()).n;
     res.json({ ...pageResult(items, total, pager), unread });
   });
 
-  router.patch('/admin/messages/:id', requirePerm('users.view'), (req, res) => {
+  router.patch('/admin/messages/:id', requirePerm('users.view'), async (req, res) => {
     const id = Number(req.params.id);
-    const row = db.prepare('SELECT * FROM contact_messages WHERE id = ?').get(id);
+    const row = (await db.prepare('SELECT * FROM contact_messages WHERE id = ?').get(id));
     if (!row) throw notFound('ไม่พบข้อความ');
     if (!['new', 'done'].includes(req.body?.status)) throw badRequest('สถานะไม่ถูกต้อง');
     const done = req.body.status === 'done';
-    db.prepare('UPDATE contact_messages SET status = ?, handled_by = ?, handled_at = ? WHERE id = ?')
-      .run(req.body.status, done ? req.user.id : null, done ? nowIso() : null, id);
-    auditFor(db, req)({ action: 'message.update', targetType: 'message', targetId: id,
+    (await db.prepare('UPDATE contact_messages SET status = ?, handled_by = ?, handled_at = ? WHERE id = ?')
+      .run(req.body.status, done ? req.user.id : null, done ? nowIso() : null, id));
+    await auditFor(db, req)({ action: 'message.update', targetType: 'message', targetId: id,
       summary: `${done ? 'ปิด' : 'เปิดใหม่'}ข้อความจาก ${row.name}`, before: { status: row.status }, after: { status: req.body.status } });
-    res.json(db.prepare('SELECT * FROM contact_messages WHERE id = ?').get(id));
+    res.json((await db.prepare('SELECT * FROM contact_messages WHERE id = ?').get(id)));
   });
 
-  router.delete('/admin/messages/:id', requirePerm('data.delete'), (req, res) => {
+  router.delete('/admin/messages/:id', requirePerm('data.delete'), async (req, res) => {
     const id = Number(req.params.id);
-    const row = db.prepare('SELECT * FROM contact_messages WHERE id = ?').get(id);
+    const row = (await db.prepare('SELECT * FROM contact_messages WHERE id = ?').get(id));
     if (!row) throw notFound('ไม่พบข้อความ');
-    db.prepare('DELETE FROM contact_messages WHERE id = ?').run(id);
-    auditFor(db, req)({ action: 'message.delete', targetType: 'message', targetId: id, summary: `ลบข้อความจาก ${row.name}` });
+    await db.prepare('DELETE FROM contact_messages WHERE id = ?').run(id);
+    await auditFor(db, req)({ action: 'message.delete', targetType: 'message', targetId: id, summary: `ลบข้อความจาก ${row.name}` });
     res.status(204).end();
   });
 

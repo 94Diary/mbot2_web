@@ -37,13 +37,13 @@ test('logout revokes the session', async () => {
 
 test('register follows the registration mode', async () => {
   const body = { display_name: 'Cee', email: 'cee@test.local', password: 'longenough1' };
-  setSettings(t.db, { registration: 'closed' });
+  await setSettings(t.db, { registration: 'closed' });
   assert.equal((await client(t.base).post('/api/v1/auth/register', body)).body.error.code, 'REGISTRATION_CLOSED');
-  setSettings(t.db, { registration: 'invite' });
+  await setSettings(t.db, { registration: 'invite' });
   const noInvite = await client(t.base).post('/api/v1/auth/register', { ...body, invite: 'WRONG' });
   assert.equal(noInvite.status, 400);
   assert.ok(noInvite.body.error.fields.invite);
-  setSettings(t.db, { registration: 'open' });
+  await setSettings(t.db, { registration: 'open' });
   const ok = await client(t.base).post('/api/v1/auth/register', body);
   assert.equal(ok.status, 201);
   assert.equal(ok.body.user.role, 'member');
@@ -54,7 +54,7 @@ test('register follows the registration mode', async () => {
 });
 
 test('invite code registers with the invite role once', async () => {
-  setSettings(t.db, { registration: 'invite' });
+  await setSettings(t.db, { registration: 'invite' });
   t.db.prepare(`INSERT INTO invites (code, role, created_by, created_at, expires_at)
     VALUES ('JOIN-1', 'member', 'x', '2026-01-01', '2999-01-01')`).run();
   const body = { display_name: 'Dee', email: 'dee@test.local', password: 'longenough1', invite: 'JOIN-1' };

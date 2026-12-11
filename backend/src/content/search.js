@@ -16,11 +16,11 @@ const FAQ = [
 const norm = (text) => String(text ?? '').toLowerCase();
 
 /** Returns [{ kind: 'lesson'|'page'|'help', title, summary, href }] ranked by where the words match. */
-export function search(db, query, { loggedIn = false, limit = 30 } = {}) {
+export async function search(db, query, { loggedIn = false, limit = 30 } = {}) {
   const words = norm(query).split(/\s+/).filter(Boolean);
   if (!words.length) return [];
-  const lessons = db.prepare(`SELECT slug, title, summary, body, audience FROM lessons
-    WHERE deleted_at IS NULL AND status = 'published' ORDER BY ord`).all()
+  const lessons = (await db.prepare(`SELECT slug, title, summary, body, audience FROM lessons
+    WHERE deleted_at IS NULL AND status = 'published' ORDER BY ord`).all())
     .filter((l) => loggedIn || l.audience === 'all')
     .map((l) => ({ kind: 'lesson', title: l.title, summary: l.summary, href: `/lessons/${l.slug}`, head: `${l.title} ${l.summary}`, rest: l.body }));
   const statics = [...PAGES, ...FAQ].map(([kind, title, summary, href, keywords]) => ({

@@ -4,7 +4,7 @@ import { readConfig } from './config/security.js';
 import { gitInfo } from './console/service.js';
 import { seedLessons } from './content/seed.js';
 import { purgeTrash } from './content/lessons.js';
-import { openDb } from './db/index.js';
+import { openConfiguredDb } from './db/index.js';
 import { scheduleDailyBackup } from './system/backups.js';
 import { startRosBridge } from './modules/telemetry/ros.js';
 import { SimRunner } from './sim/runner.js';
@@ -16,13 +16,14 @@ try {
   if (error.code !== 'ENOENT') throw error;
 }
 const config = readConfig(process.env);
-const db = openDb(config.dbPath);
-if (seedLessons(db)) console.log('ใส่โครงบทเรียนเริ่มต้น 13 บท');
-purgeTrash(db);
+const db = await openConfiguredDb(config);
+if (await seedLessons(db)) console.log('ใส่โครงบทเรียนเริ่มต้น 13 บท');
+await purgeTrash(db);
+console.log('Database: ' + (db.kind === 'postgres' ? 'Supabase PostgreSQL' : 'SQLite'));
 const stopBackups = scheduleDailyBackup(db, config.backupDir, {
   onRun: (b) => console.log(b.ok ? `สำรองข้อมูลอัตโนมัติ: ${b.file}` : `สำรองข้อมูลอัตโนมัติไม่สำเร็จ: ${b.error}`),
 });
-const ownerCount = db.prepare('SELECT COUNT(*) AS n FROM users WHERE is_owner = 1').get().n;
+const ownerCount = (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE is_owner = 1').get()).n;
 if (!ownerCount) console.warn('ยังไม่มีเจ้าของระบบ: รัน `npm run create-owner -- --email you@example.com --name "ชื่อ"`');
 
 const app = createApp({
@@ -49,7 +50,7 @@ async function stop() {
   await app.runner.shutdown();
   stopRos();
   await app.close();
-  db.close();
+  await db.close();
   process.exit(0);
 }
 process.once('SIGINT', stop);

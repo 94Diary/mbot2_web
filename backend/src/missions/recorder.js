@@ -1,4 +1,5 @@
 import { GOAL_STATES, buildMap, pathLength } from './mapModel.js';
+import { MissionAnalytics } from './analytics.js';
 
 const MAX_LOG = 5000;
 export const DEFAULT_ROBOT_COLORS = { mbot1: '#FF6B1A', mbot2: '#1B9BD1', mbot3: '#B6E33C' };
@@ -14,6 +15,7 @@ export class MissionRecorder {
   }
 
   discard() {
+    this.analytics = new MissionAnalytics({ now: this.now });
     this.phase = 'idle';
     this.meta = null;
     this.map = null;
@@ -29,12 +31,14 @@ export class MissionRecorder {
     this.discard();
     this.phase = 'recording';
     this.meta = { ...meta };
+    this.analytics = new MissionAnalytics({ now: this.now, expectedRobotCount: meta.robotCount });
     this.startedMs = this.now();
   }
 
   observe(team, paths) {
     if (this.phase !== 'recording') return;
     this.map = buildMap(team, paths);
+    this.analytics.observe(team, paths);
     for (const [name, pose] of Object.entries(this.map.robots)) {
       if (GOAL_STATES.has(pose.state) && !this.goalAt[name]) {
         this.goalAt[name] = new Date(this.now()).toISOString();
@@ -55,6 +59,7 @@ export class MissionRecorder {
     this.phase = 'ended';
     this.endedMs = this.now();
     this.endReason = reason;
+    this.analytics.end();
   }
 
   result() {
@@ -73,6 +78,7 @@ export class MissionRecorder {
       started_by: this.meta?.startedBy ?? null,
       result: this.phase === 'idle' ? null : this.result(),
       goal_at: { ...this.goalAt },
+      analysis: this.phase === 'idle' ? null : this.analytics.snapshot(),
     };
   }
 
@@ -85,6 +91,7 @@ export class MissionRecorder {
     ]);
     return {
       source: 'sim',
+      analysis: this.analytics.snapshot(),
       world: this.meta.world,
       robot_count: this.meta.robotCount,
       result: this.result(),

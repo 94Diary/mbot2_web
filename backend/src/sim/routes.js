@@ -19,16 +19,16 @@ export function createSimRouter({ db, service, listWorlds }) {
     res.json({ commands: previewCommands(validateStart(req.body, listWorlds())) });
   });
 
-  router.post('/sim/build', requirePerm('console.use'), (req, res) => {
+  router.post('/sim/build', requirePerm('console.use'), async (req, res) => {
     const state = runner.build();
-    auditFor(db, req)({ action: 'sim.build', targetType: 'sim', summary: 'Build โค้ดหุ่น (colcon build)' });
+    await auditFor(db, req)({ action: 'sim.build', targetType: 'sim', summary: 'Build โค้ดหุ่น (colcon build)' });
     res.status(202).json(state);
   });
 
-  router.post('/sim/start', requirePerm('console.use'), (req, res) => {
+  router.post('/sim/start', requirePerm('console.use'), async (req, res) => {
     const options = validateStart(req.body, listWorlds());
-    const state = service.start(options, req.user.id);
-    auditFor(db, req)({ action: 'sim.start', targetType: 'sim', targetId: options.world,
+    const state = await service.start(options, req.user.id);
+    await auditFor(db, req)({ action: 'sim.start', targetType: 'sim', targetId: options.world,
       summary: `รันซิม ${options.count} ตัว สนาม ${options.world}`, after: options });
     res.status(202).json(state);
   });
@@ -36,7 +36,9 @@ export function createSimRouter({ db, service, listWorlds }) {
   router.post('/sim/stop', requirePerm('console.stop'), async (req, res) => {
     const wasActive = runner.state().state !== 'idle';
     const stopping = service.stop();
-    if (wasActive) auditFor(db, req)({ action: 'sim.stop', targetType: 'sim', summary: 'หยุดซิมทุกตัว' });
+    // A non-waiting request still owns the eventual async save/stop failure.
+    stopping.catch((error) => console.error('Simulator stop failed:', error));
+    if (wasActive) await auditFor(db, req)({ action: 'sim.stop', targetType: 'sim', summary: 'หยุดซิมทุกตัว' });
     if (req.query.wait === '1') await stopping;
     res.status(202).json(runner.state());
   });
