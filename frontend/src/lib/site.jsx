@@ -1,19 +1,18 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, onApiError } from './api.js';
 import { useAuth } from './auth.jsx';
-
-const SiteContext = createContext(null);
+import { SITE_DEFAULTS, SiteContext } from './useSite.js';
 
 /** Public site settings + active announcements + maintenance state for the whole app. */
 export function SiteProvider({ children }) {
   const { user } = useAuth();
-  const [site, setSite] = useState({ title: 'mBot2 Maze Ops', tagline: '', registration: 'invite', maintenance: false });
+  const [site, setSite] = useState(SITE_DEFAULTS);
   const [announcementState, setAnnouncements] = useState(null);
   const audience = user ? `${user.id}:${user.role}` : 'guest';
   const [dismissed, setDismissed] = useState(() => new Set());
 
   const refresh = useCallback((signal) => {
-    api('/site', { signal }).then(setSite).catch(() => {});
+    api('/site', { signal }).then((data) => setSite({ ...SITE_DEFAULTS, ...data })).catch(() => {});
     api('/announcements/active', { signal }).then((r) => {
       if (!signal?.aborted) setAnnouncements({ audience, items: r.items });
     }).catch(() => {});
@@ -38,5 +37,3 @@ export function SiteProvider({ children }) {
   }), [site, announcementState, audience, dismissed, refresh]);
   return <SiteContext.Provider value={value}>{children}</SiteContext.Provider>;
 }
-
-export const useSite = () => useContext(SiteContext);

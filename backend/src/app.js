@@ -43,6 +43,8 @@ export function createApp({
   backupDir = '/nonexistent/backups',
   wsPath = '/nonexistent',
   contactRateLimit,
+  googleClient = null,
+  mailer = null,
 }) {
   if (!db) throw new Error('createApp needs a database');
   const service = new ConsoleService({ store, runner, recorder, envInfo });
@@ -66,7 +68,12 @@ export function createApp({
 
   api.get('/site', async (_req, res) => {
     const settings = await getSettings(db);
-    res.json(Object.fromEntries(PUBLIC_SETTINGS.map((key) => [key, settings[key]])));
+    const site = Object.fromEntries(PUBLIC_SETTINGS.map((key) => [key, settings[key]]));
+    // Only open/closed are public modes; a stale 'invite' value behaves as closed.
+    site.registration = settings.registration === 'open' ? 'open' : 'closed';
+    site.google_login = Boolean(googleClient);
+    site.email_signup = Boolean(mailer);
+    res.json(site);
   });
   // สถานะสั้นๆ ให้หน้าแรกแสดง “ROS เชื่อมต่อแล้ว · หุ่นออนไลน์ N ตัว” (ไม่มีข้อมูลส่วนตัว)
   api.get('/site/status', (_req, res) => {
@@ -79,7 +86,7 @@ export function createApp({
     });
   });
   api.get('/announcements/active', async (req, res) => res.json({ items: await activeAnnouncements(db, req.user) }));
-  api.use(createAuthRouter(db, { sessionDays, cookieSecure }));
+  api.use(createAuthRouter(db, { sessionDays, cookieSecure, googleClient, mailer }));
   api.use(maintenanceGate(db));
   api.use(createContentRouter({ db }));
   api.use(createContactRouter({ db, ...(contactRateLimit ? { rateLimit: contactRateLimit } : {}) }));

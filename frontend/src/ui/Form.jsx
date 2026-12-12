@@ -25,13 +25,13 @@ export function TextInput({ label, hint, error, className = '', ...props }) {
 export function PasswordInput({ label = 'รหัสผ่าน', hint, error, ...props }) {
   const [show, setShow] = useState(false);
   return (
-    <Field label={label} hint={hint} error={error}>
+    <Field label={label} hint={hint} error={error} id={props.id}>
       {(id, aria) => (
-        <div style={{ position: 'relative' }}>
-          <input id={id} type={show ? 'text' : 'password'} className={`in ${error ? 'bad' : ''}`} style={{ paddingRight: 48 }} {...aria} {...props} />
-          <button type="button" className="btn iconOnly sm" aria-label={show ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'} aria-pressed={show}
-            onClick={() => setShow((s) => !s)} style={{ position: 'absolute', right: 5, top: 5, border: 'none' }}>
-            <Icon name="eye" size={18} />
+        <div className="pw">
+          <input id={id} type={show ? 'text' : 'password'} className={`in ${error ? 'bad' : ''}`} {...aria} {...props} />
+          <button type="button" className="btn iconOnly sm pw-eye" aria-label={show ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'} aria-pressed={show}
+            aria-controls={id} onClick={() => setShow((s) => !s)}>
+            <Icon name={show ? 'eyeOff' : 'eye'} size={18} />
           </button>
         </div>
       )}

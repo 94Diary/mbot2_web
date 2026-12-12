@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '../../lib/api.js';
 import { fmtDateTime } from '../../lib/format.js';
-import { useSite } from '../../lib/site.jsx';
+import { useSite } from '../../lib/useSite.js';
 import { useToast } from '../../lib/toast.jsx';
 import { useAsync } from '../../lib/useAsync.js';
 import {

@@ -1,26 +1,17 @@
+import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
-import { nowIso, transaction } from '../db/index.js';
 import { writeAudit } from '../db/audit.js';
-import { getSettings } from '../db/settings.js';
-import { HttpError, badRequest, isNonEmptyString } from '../http.js';
+import { HttpError, badRequest } from '../http.js';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, hashPassword, verifyPassword } from './passwords.js';
+import { createGoogleRouter } from './googleRoutes.js';
+import { createSignupRouter } from './signupRoutes.js';
 import { createAuthRateLimit } from './rateLimit.js';
 import { permissionsFor } from './permissions.js';
 import { requireLogin, sessionToken } from './middleware.js';
 import { clearedCookie, createSession, revokeSession, revokeUserSessions, sessionCookie } from './sessions.js';
 import {
-  EMAIL_RE, activeSuspension, createUser, findUserByEmail, publicUser, refreshStatus,
+  DISPLAY_NAME_ERROR, activeSuspension, findUserByEmail, publicUser, refreshStatus, updateDisplayName, validateDisplayName,
 } from './users.js';
-
-function validateRegistration(body) {
-  const fields = {};
-  if (!isNonEmptyString(body.display_name, 40)) fields.display_name = 'ใส่ชื่อที่แสดง 1–40 ตัวอักษร';
-  if (typeof body.email !== 'string' || !EMAIL_RE.test(body.email.trim())) fields.email = 'อีเมลไม่ถูกต้อง';
-  if (typeof body.password !== 'string' || body.password.length < MIN_PASSWORD_LENGTH || body.password.length > MAX_PASSWORD_LENGTH) {
-    fields.password = `รหัสผ่านต้องยาวอย่างน้อย ${MIN_PASSWORD_LENGTH} ตัว`;
-  }
-  return Object.keys(fields).length ? fields : null;
-}
 
 async function suspendedError(db, user) {
   const suspension = (await activeSuspension(db, user.id));
@@ -35,11 +26,12 @@ async function suspendedError(db, user) {
   return error;
 }
 
-export function createAuthRouter(db, { sessionDays = 7, cookieSecure = false } = {}) {
+export function createAuthRouter(db, { sessionDays = 7, cookieSecure = false, googleClient = null, mailer = null } = {}) {
   const router = Router();
   const rateLimit = createAuthRateLimit();
-  // Equalize the expensive password check for unknown accounts.
-  const dummyHash = hashPassword('unknown-account-dummy-password');
+  // Equalize the expensive password check for unknown and password-less accounts.
+  // The result of this comparison is always discarded.
+  const dummyHash = hashPassword(randomBytes(32).toString('base64url'));
   const meta = (req) => ({ ip: req.ip, userAgent: req.get('user-agent') ?? null, days: sessionDays });
 
   router.post('/auth/login', async (req, res) => {
@@ -50,7 +42,9 @@ export function createAuthRouter(db, { sessionDays = 7, cookieSecure = false } =
       throw badRequest('กรอกอีเมลและรหัสผ่าน');
     }
     const user = (await refreshStatus(db, (await findUserByEmail(db, email))));
-    const passwordValid = await verifyPassword(password, user?.password_hash ?? await dummyHash);
+    let passwordValid = false;
+    if (user?.password_hash) passwordValid = await verifyPassword(password, user.password_hash);
+    else await verifyPassword(password, await dummyHash);
     if (!user || !passwordValid) {
       (await writeAudit(db, { action: 'auth.failed', summary: `เข้าสู่ระบบไม่สำเร็จ (${email.slice(0, 80)})`, ip: req.ip }));
       throw new HttpError(401, 'BAD_CREDENTIALS', 'อีเมลหรือรหัสผ่านไม่ถูกต้อง');
@@ -65,41 +59,11 @@ export function createAuthRouter(db, { sessionDays = 7, cookieSecure = false } =
     return res.json({ user: publicUser(user), permissions: permissionsFor(user) });
   });
 
-  router.post('/auth/register', async (req, res) => {
+  // Retired 2026-12-12: accounts are created only after proving the email (/auth/signup/*) or via Google.
+  // The body is never read, so this cannot tell whether an email has an account. Invites stay untouched.
+  router.post('/auth/register', (req, res) => {
     rateLimit([['register-ip', req.ip, 10, 3600000]], res);
-    const body = req.body ?? {};
-    const { registration } = (await getSettings(db));
-    if (registration === 'closed') throw new HttpError(403, 'REGISTRATION_CLOSED', 'ตอนนี้ปิดรับสมัครสมาชิก');
-    const fields = validateRegistration(body);
-    if (fields) throw badRequest('ข้อมูลไม่ครบ', fields);
-    if ((await findUserByEmail(db, body.email))) throw badRequest('อีเมลนี้มีบัญชีแล้ว', { email: 'อีเมลนี้มีบัญชีแล้ว' });
-
-    const code = typeof body.invite === 'string' ? body.invite.trim() : '';
-    const invite = code
-      ? (await db.prepare('SELECT * FROM invites WHERE code = ? AND used_at IS NULL AND expires_at > ?').get(code, nowIso()))
-      : null;
-    if ((registration === 'invite' || code) && !invite) {
-      throw badRequest('รหัสเชิญไม่ถูกต้องหรือหมดอายุ', { invite: 'รหัสเชิญไม่ถูกต้องหรือหมดอายุ' });
-    }
-    const user = await transaction(db, async () => {
-      const created = await createUser(db, {
-        email: body.email, displayName: body.display_name, password: body.password, role: invite?.role ?? 'member',
-      });
-      if (invite) {
-        const result = await db.prepare('UPDATE invites SET used_at = ?, used_by = ? WHERE code = ? AND used_at IS NULL AND expires_at > ?')
-          .run(nowIso(), created.id, invite.code, nowIso());
-        if (!result.changes) throw badRequest('รหัสเชิญไม่ถูกต้องหรือหมดอายุ', { invite: 'รหัสเชิญไม่ถูกต้องหรือหมดอายุ' });
-      }
-      return created;
-    });
-    (await writeAudit(db, {
-      actorId: user.id, action: 'user.register', targetType: 'user', targetId: user.id,
-      summary: `สมัครสมาชิก ${user.display_name}${invite ? ' (รหัสเชิญ)' : ''}`, ip: req.ip,
-    }));
-    await revokeSession(db, sessionToken(req));
-    const token = (await createSession(db, user.id, meta(req)));
-    res.set('Set-Cookie', sessionCookie(token, sessionDays, cookieSecure));
-    return res.status(201).json({ user: publicUser(user), permissions: permissionsFor(user) });
+    throw new HttpError(410, 'EMAIL_SIGNUP_REQUIRED', 'สมัครด้วยรหัสยืนยันทางอีเมลที่หน้าสมัครสมาชิก');
   });
 
   router.post('/auth/logout', async (req, res) => {
@@ -112,8 +76,25 @@ export function createAuthRouter(db, { sessionDays = 7, cookieSecure = false } =
     res.json({ user: publicUser(req.user), permissions: permissionsFor(req.user) });
   });
 
+  // Only display_name; other fields in the body are ignored.
+  router.patch('/me', requireLogin, async (req, res) => {
+    rateLimit([['profile-user', req.user.id, 20, 900000]], res);
+    const name = validateDisplayName(req.body?.display_name);
+    if (name === null) throw badRequest(DISPLAY_NAME_ERROR, { display_name: DISPLAY_NAME_ERROR });
+    const user = await updateDisplayName(db, req.user.id, name);
+    await writeAudit(db, {
+      actorId: user.id, action: 'user.profile', targetType: 'user', targetId: user.id,
+      summary: `ตั้งชื่อที่แสดงเป็น ${name}`, before: { display_name: req.user.display_name }, after: { display_name: name },
+      ip: req.ip, userAgent: req.get('user-agent') ?? null,
+    });
+    res.json({ user: publicUser(user), permissions: permissionsFor(user) });
+  });
+
   router.post('/me/password', requireLogin, async (req, res) => {
     rateLimit([['password-user', req.user.id, 10, 900000]], res);
+    if (req.user.password_hash == null) {
+      throw new HttpError(409, 'NO_PASSWORD', 'บัญชีนี้เข้าสู่ระบบด้วย Google จึงยังไม่มีรหัสผ่านให้เปลี่ยน');
+    }
     const { current, next } = req.body ?? {};
     if (typeof current !== 'string' || current.length > MAX_PASSWORD_LENGTH || !(await verifyPassword(current, req.user.password_hash))) {
       throw badRequest('รหัสผ่านปัจจุบันไม่ถูกต้อง', { current: 'รหัสผ่านปัจจุบันไม่ถูกต้อง' });
@@ -129,6 +110,9 @@ export function createAuthRouter(db, { sessionDays = 7, cookieSecure = false } =
       summary: 'เปลี่ยนรหัสผ่าน (ออกจากระบบเครื่องอื่นแล้ว)', ip: req.ip }));
     res.status(204).end();
   });
+
+  router.use(createGoogleRouter(db, { googleClient, rateLimit, sessionDays, cookieSecure }));
+  router.use(createSignupRouter(db, { mailer, rateLimit, sessionDays, cookieSecure }));
 
   return router;
 }

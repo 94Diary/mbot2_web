@@ -3,15 +3,31 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE COLLATE NOCASE,
   display_name TEXT NOT NULL,
-  password_hash TEXT NOT NULL,
+  password_hash TEXT,
+  google_sub TEXT UNIQUE,
   role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('member', 'admin')),
   is_owner INTEGER NOT NULL DEFAULT 0 CHECK (is_owner = 0 OR role = 'admin'),
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'banned', 'deleted')),
   avatar_color TEXT NOT NULL DEFAULT '#FF6B1A',
+  email_verified_at TEXT,
+  needs_display_name INTEGER NOT NULL DEFAULT 0 CHECK (needs_display_name IN (0, 1)),
   created_at TEXT NOT NULL,
   last_seen_at TEXT,
   deleted_at TEXT
 );
+
+-- Pending email sign-ups (migration 005): short-lived, no FK, never backed up.
+CREATE TABLE IF NOT EXISTS email_signups (
+  email TEXT PRIMARY KEY,
+  code_hash TEXT NOT NULL,
+  sent_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5),
+  verified_at TEXT,
+  token_hash TEXT UNIQUE,
+  token_expires_at TEXT
+);
+CREATE INDEX IF NOT EXISTS email_signups_sent_at ON email_signups(sent_at);
 
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,

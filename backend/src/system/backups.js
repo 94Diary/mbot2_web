@@ -15,6 +15,7 @@ export const RESTORE_TABLES = [
 ];
 const NEW_MISSION_TABLES = new Set(['mission_goals', 'mission_routes', 'route_runs', 'mission_phase_events']);
 const LEGACY_COLUMN_DEFAULTS = {
+  users: { google_sub: null, email_verified_at: null, needs_display_name: 0 },
   missions: { expected_goal_count: 1, current_phase: 'ENDED', exploration_completed_at: null, all_goals_found_at: null },
   mission_robots: { assigned_goal_id: null, reached_goal_id: null },
   mission_routes: { start_x: null, start_y: null },
@@ -57,6 +58,17 @@ async function logicalSnapshot(db) {
   });
 }
 
+/** Pending email sign-ups are short-lived and never backed up (docs/data-model.md "email_signups"). */
+function dropPendingSignups(path) {
+  const copy = new DatabaseSync(path);
+  try {
+    if (copy.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'email_signups'").get()) {
+      copy.exec('DELETE FROM email_signups');
+      copy.exec('VACUUM');
+    }
+  } finally { copy.close(); }
+}
+
 /** SQLite online copy or a consistent PostgreSQL logical snapshot. */
 export async function createBackup(db, dir, kind = 'manual') {
   mkdirSync(dir, { recursive: true });
@@ -64,7 +76,10 @@ export async function createBackup(db, dir, kind = 'manual') {
   const path = join(dir, file);
   try {
     if (db.kind === 'postgres') writeFileSync(path, JSON.stringify(await logicalSnapshot(db)), { flag: 'wx', mode: 0o600 });
-    else await db.exec(`VACUUM INTO ${sqlString(path)}`);
+    else {
+      await db.exec(`VACUUM INTO ${sqlString(path)}`);
+      dropPendingSignups(path);
+    }
     const { lastInsertRowid } = await db.prepare('INSERT INTO backups (at, kind, file, size_bytes, ok) VALUES (?, ?, ?, ?, 1)')
       .run(nowIso(), kind, file, statSync(path).size);
     return getBackup(db, Number(lastInsertRowid));

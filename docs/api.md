@@ -9,28 +9,32 @@ REST + JSON · prefix `/api/v1` · auth ด้วย session cookie (HttpOnly, S
 
 - รายการ: `GET …?page=1&page_size=10|20|30|50&q=&sort=` → `{ "items": [...], "total": 128, "page": 1, "page_size": 10 }`
 - ผิดพลาด: `{ "error": { "code": "VALIDATION", "message": "อีเมลไม่ถูกต้อง", "fields": { "email": "…" } } }`
-- รหัสที่ใช้: 400 VALIDATION · 401 UNAUTHENTICATED · 403 FORBIDDEN · 404 · 409 CONFLICT / LAST_OWNER / BUSY · 423 LOCKED · 429 RATE_LIMITED
+- รหัสที่ใช้: 400 VALIDATION / INVALID_CODE / CODE_EXPIRED / CODE_ATTEMPTS_EXCEEDED / SIGNUP_TOKEN_INVALID · 401 UNAUTHENTICATED / BAD_CREDENTIALS · 403 FORBIDDEN / SUSPENDED / REGISTRATION_CLOSED · 404 · 409 CONFLICT / LAST_OWNER / BUSY / NO_PASSWORD / EMAIL_TAKEN · 410 EMAIL_SIGNUP_REQUIRED · 423 LOCKED · 429 RATE_LIMITED / RESEND_TOO_SOON · 502 EMAIL_SEND_FAILED · 503 EMAIL_NOT_CONFIGURED
 - ทุก endpoint ที่เปลี่ยนข้อมูลในหลังบ้าน → เขียน audit_log
 
 ## Auth
 
 | method | path | perm | หมายเหตุ |
 |---|---|---|---|
-| POST | /auth/register | – | `{ invite?, display_name, email, password, agree, captcha }` → ส่งอีเมลยืนยัน |
-| POST | /auth/verify-email | – | `{ token }` |
-| POST | /auth/login | – | `{ email, password, remember, captcha? }` · ผิด 3 ครั้งต้องมี captcha · 5 ครั้ง → 423 ล็อก 15 นาที · ถูกระงับ → 403 `{ code: "SUSPENDED", reason, until, message }` |
+| POST | /auth/register | – | **ปิดแล้ว (ผู้ใช้ตัดสิน 2026-12-12)** · ทุกคำขอ → 410 `{ error: { code: 'EMAIL_SIGNUP_REQUIRED', message: 'สมัครด้วยรหัสยืนยันทางอีเมลที่หน้าสมัครสมาชิก' } }` ไม่ตรวจ body และไม่บอกว่าอีเมลซ้ำ · rate limit เดิมยังทำงาน |
+| POST | /auth/signup/send-code | – | `{ email }` → 200 · ขั้น 1 ของการสมัครด้วยอีเมล (ดู "สมัครด้วยอีเมล" ด้านล่าง) |
+| POST | /auth/signup/verify-code | – | `{ email, code }` → 200 `{ signup_token, expires_at }` |
+| POST | /auth/signup/complete | – | `{ signup_token, password }` → 201 `{ user, permissions }` + session |
+| POST | /auth/login | – | `{ email, password }` → 200 `{ user, permissions }` · ผิด → 401 `BAD_CREDENTIALS` (รวมบัญชีที่ไม่มีรหัสผ่าน) · ถูกระงับ → 403 `{ code: "SUSPENDED", kind, reason, message_to_user, until, message }` · 429 `RATE_LIMITED` |
+| GET | /auth/google/start | – | เริ่มเข้าสู่ระบบ/สมัครด้วย Google · ตอบ 302 เสมอ (ดู "บัญชีและ Google") |
+| GET | /auth/google/callback | – | Google ส่งกลับมาที่นี่ · ตอบ 302 เสมอ |
 | POST | /auth/2fa | – | `{ code }` หลัง login สำหรับผู้ดูแล |
 | POST | /auth/logout | login | |
 | POST | /auth/forgot | – | ตอบ 200 ข้อความเดียวกันเสมอ · จำกัด 5 ครั้ง/ชม./IP |
 | POST | /auth/reset | – | `{ token, password }` · token 30 นาที ใช้ครั้งเดียว · สำเร็จ = revoke ทุก session |
-| GET | /me | – | ผู้ใช้ปัจจุบัน + permissions[] (null = ผู้เยี่ยมชม) |
+| GET | /me | – | `{ user, permissions }` (user = null สำหรับผู้เยี่ยมชม) · user มี `has_password` |
 
 ## โปรไฟล์
 
 | method | path | perm |
 |---|---|---|
-| PATCH | /me | login — ชื่อ ภาษา |
-| POST | /me/password | login |
+| PATCH | /me | login — `{ display_name }` เท่านั้น (ภาษายังไม่ทำ) · ดู "สมัครด้วยอีเมล" |
+| POST | /me/password | login — `{ current, next }` · next 8–1024 ตัว · บัญชีที่ไม่มีรหัสผ่าน → 409 `NO_PASSWORD` |
 | POST | /me/2fa/setup · /me/2fa/enable · /me/2fa/disable | login (ผู้ดูแลปิดไม่ได้ถ้าบังคับ) |
 | GET · DELETE | /me/sessions · /me/sessions/:id | login |
 | GET · POST · DELETE | /me/machines · /me/machines/:id | login — บันทึก/ยกเลิกเครื่องที่จับคู่ |
@@ -61,7 +65,7 @@ REST + JSON · prefix `/api/v1` · auth ด้วย session cookie (HttpOnly, S
 | GET | /lessons · /lessons/:slug | – (ร่างต้อง content.edit) |
 | POST · DELETE | /lessons/:id/progress | login |
 | GET | /announcements/active | – (กรองตาม audience) |
-| GET | /site | – ชื่อเว็บ ติดต่อ การสมัคร โหมดปิดปรับปรุง |
+| GET | /site | – ชื่อเว็บ ติดต่อ การสมัคร (`open`\|`closed`) โหมดปิดปรับปรุง `google_login` และ `email_signup` |
 | GET | /search?q= | – |
 | POST | /contact | – (captcha, rate limit) |
 | POST | /consent | – บันทึกความยินยอมคุกกี้ |
@@ -86,7 +90,7 @@ REST + JSON · prefix `/api/v1` · auth ด้วย session cookie (HttpOnly, S
 | GET · POST · PATCH · DELETE | /admin/announcements… | announce.edit |
 | GET | /admin/missions?user=&result=&page= | data.view |
 | POST | /admin/missions/export | data.delete |
-| GET · PATCH | /admin/settings | settings.edit |
+| GET · PATCH | /admin/settings | settings.edit — PATCH `registration` รับแค่ `open` \| `closed` |
 | GET · PATCH | /admin/security | security.edit (GET: audit.view) |
 | GET | /admin/backups | backup.run |
 | POST | /admin/backups | backup.run — สำรองทันที |
@@ -131,3 +135,408 @@ moving_s และ waiting_s เป็น null จนมีแหล่งข้
 estimated_duration_s เป็น null เมื่อ planner ไม่ส่งมา
 exploration_completed_at ตั้งได้เมื่อ ROS ส่ง exploration_complete=true
 การพบเป้าหมายครบไม่ทำให้ถือว่าสำรวจทางเดินครบโดยอัตโนมัติ
+
+## บัญชีและ Google (2026-12-12)
+
+spec: `docs/superpowers/specs/2026-12-12-auth-google-redesign-design.md` · plan: `docs/superpowers/plans/2026-12-12-auth-google-redesign.md`
+ส่วนนี้คือ contract ที่ backend และ frontend ต้องยึดตรงกัน ถ้าขัดกับตารางด้านบน ให้ยึดส่วนนี้
+
+### user object (ใน `/me`, `/auth/login`, `/auth/signup/complete`)
+
+```json
+{
+  "user": {
+    "id": "0b6c1d8e-3f7a-4a51-9a0e-6f1f2b9c4d11",
+    "email": "nok@example.com",
+    "display_name": "นก",
+    "role": "member",
+    "is_owner": false,
+    "status": "active",
+    "avatar_color": "#1B9BD1",
+    "created_at": "2026-12-12T08:15:00.000Z",
+    "last_seen_at": "2026-12-12T08:15:00.000Z",
+    "has_password": true
+  },
+  "permissions": ["console.view", "console.use", "history.own"]
+}
+```
+
+- `has_password`: `true` เมื่อบัญชีมี `password_hash` · บัญชีที่สมัครผ่าน Google เป็น `false`
+- **ห้ามส่ง** `google_sub` และ `password_hash` ออกทาง API ใดๆ
+- รายการผู้ใช้ในหลังบ้าน (`/admin/users`) ใช้ `publicUser` ตัวเดียวกัน จึงมี `has_password` ด้วย
+- audit เก็บ before/after ผ่าน `scrub()` ซึ่งตัด key ที่มีคำว่า `pass` ทิ้ง ดังนั้น `has_password` จะไม่อยู่ใน audit (ตั้งใจ)
+
+### รหัสผ่าน
+
+- ยาว **8–1024** ตัว (`MIN_PASSWORD_LENGTH = 8`) ใช้กับ `/auth/signup/complete`, `/me/password` และ `npm run create-owner`
+- ข้อความ error: `fields.password = "รหัสผ่านต้องยาวอย่างน้อย 8 ตัว"` · `fields.next = "ต้องยาวอย่างน้อย 8 ตัว"`
+- API รับ `password` ค่าเดียว ช่อง "ยืนยันรหัสผ่าน" ตรวจในหน้าเว็บเท่านั้น
+
+### POST /auth/register
+
+**ปิดแล้ว (ผู้ใช้ตัดสิน 2026-12-12)** · ทุกคำขอ → 410 `EMAIL_SIGNUP_REQUIRED` (ดูตาราง Auth ด้านบน) · สมัครใหม่ใช้ `/auth/signup/*` เท่านั้น
+
+### POST /auth/login (บัญชีไม่มีรหัสผ่าน)
+
+- บัญชีที่ `password_hash` เป็น null → 401 `BAD_CREDENTIALS` "อีเมลหรือรหัสผ่านไม่ถูกต้อง" เหมือนรหัสผิดทุกประการ
+- server ต้องเรียก `verifyPassword` กับ dummy hash ให้ใช้เวลาเท่ากัน และ **ต้องถือว่าไม่ผ่านเสมอ** ไม่ว่าผลเทียบ dummy จะเป็นอะไร
+- audit `auth.failed` เหมือนรหัสผิด
+
+### POST /me/password (บัญชีไม่มีรหัสผ่าน)
+
+- `has_password = false` → **409** `{ "error": { "code": "NO_PASSWORD", "message": "บัญชีนี้เข้าสู่ระบบด้วย Google จึงยังไม่มีรหัสผ่านให้เปลี่ยน" } }`
+- ตรวจก่อนเทียบรหัสผ่านปัจจุบัน · ไม่แก้ข้อมูล · ไม่เขียน audit
+
+### GET /site
+
+```json
+{
+  "title": "mBot2 Maze Ops",
+  "tagline": "ฝูงหุ่น mBot2 สำรวจเขาวงกตเป็นทีม",
+  "registration": "open",
+  "maintenance": false,
+  "description": "ศูนย์ควบคุมและห้องเรียนของโปรเจกต์ฝูงหุ่น mBot2 สำรวจเขาวงกต",
+  "noindex": true,
+  "contact_email": "team@mbot2.local",
+  "contact_line": "",
+  "contact_phone": "",
+  "contact_github": "",
+  "google_login": true
+}
+```
+- `registration`: `"open"` หรือ `"closed"` เท่านั้น · ถ้าค่าที่เก็บไว้เป็น `invite` (ยังไม่ migrate) `/site` ตอบ `"closed"`
+- `google_login`: `true` เมื่อ backend มีทั้ง `GOOGLE_CLIENT_ID` และ `GOOGLE_CLIENT_SECRET` · ไม่ใช่ค่าใน `site_settings` แก้ผ่านหลังบ้านไม่ได้
+- หน้าเว็บซ่อนปุ่ม Google เมื่อ `google_login !== true` (รวมตอนที่ `/site` ยังโหลดไม่เสร็จ)
+
+### PATCH /admin/settings (registration)
+
+- `registration` รับแค่ `"open"` หรือ `"closed"` · ค่าอื่น (รวม `"invite"`) → 400 `VALIDATION` `fields.registration = "ค่าไม่ถูกต้อง"`
+- `GET /admin/settings` ตอบค่าที่เก็บจริง (อาจเป็น `invite` ถ้ายังไม่ migrate) หน้าตั้งค่าแสดงแค่ เปิด / ปิด
+- ค่าเริ่มต้นเมื่อไม่มีแถวใน `site_settings` คือ `"open"`
+- เขียน audit `settings.update` เหมือนเดิม
+
+### GET /auth/google/start
+
+เบราว์เซอร์เปิดเป็นลิงก์ธรรมดา (`<a href>`) ไม่ใช้ `fetch` · perm: – · อยู่ใน `/auth/*` จึงผ่านโหมดปิดปรับปรุงได้
+
+| query | ชนิด | หมายเหตุ |
+|---|---|---|
+| `next` | string? | ปลายทางหลังสำเร็จ ผ่าน `safeNextPath` (ด้านล่าง) ไม่ผ่าน = ค่าเริ่มต้น |
+| `entry` | `login` \| `admin` | หน้าที่กดปุ่ม ค่าอื่นหรือไม่ส่ง = `login` |
+
+ตัวอย่าง: `/api/v1/auth/google/start?next=%2Fconsole%2Fhistory&entry=login`
+
+ผลลัพธ์ (302 ทุกกรณี)
+- ตั้งค่า Google ไม่ครบ → `Location: /login?error=GOOGLE_NOT_CONFIGURED` (หรือ `/admin/login?...` ถ้า entry=admin) และไม่ตั้ง cookie
+- เกิน rate limit → `Location: /login?error=RATE_LIMITED` (หรือ `/admin/login?...`)
+- ปกติ → ตั้ง cookie `g_oauth` แล้ว `Location: https://accounts.google.com/o/oauth2/v2/auth?…` ที่มี query
+  - `client_id`, `redirect_uri` (= `GOOGLE_REDIRECT_URI`), `response_type=code`, `scope=openid email profile`
+  - `state`, `nonce`, `code_challenge`, `code_challenge_method=S256`, `prompt=select_account`
+
+**cookie `g_oauth`**
+```
+Set-Cookie: g_oauth=<base64url(JSON)>; Path=/api/v1/auth/google; HttpOnly; SameSite=Lax; Max-Age=600[; Secure เมื่อ MBOT2_COOKIE_SECURE=true]
+```
+ค่าใน JSON: `{ "state", "nonce", "verifier", "next", "entry", "iat" }`
+- `state`, `nonce`, `verifier` สุ่มจาก `node:crypto` `randomBytes(32).toString('base64url')`
+- `code_challenge = base64url(sha256(verifier))`
+- `iat` = เวลาเป็นมิลลิวินาที (`Date.now()`) callback ปฏิเสธถ้าเก่ากว่า 10 นาที
+- `next` เก็บหลังผ่าน `safeNextPath` แล้ว และ callback ต้องผ่าน `safeNextPath` ซ้ำอีกครั้ง เพราะ cookie อาจถูกแก้
+- ไม่ต้องเซ็น cookie เพราะทุกค่าที่สำคัญถูกตรวจซ้ำที่ callback (state เทียบกับ query, next ผ่าน allowlist, nonce เทียบกับ id_token)
+
+### GET /auth/google/callback
+
+Google redirect มาที่นี่ (dev: `http://127.0.0.1:5173/api/v1/auth/google/callback` ผ่าน Vite proxy) · perm: –
+
+| query | หมายเหตุ |
+|---|---|
+| `code` | authorization code (ใช้ครั้งเดียว ห้ามเก็บหรือ log) |
+| `state` | ต้องเท่ากับ `state` ใน cookie `g_oauth` (เทียบแบบ constant-time) |
+| `error` | Google ส่งมาเมื่อผู้ใช้ยกเลิกหรือมีปัญหา |
+
+**ข้อยกเว้นของ origin policy:** คำขอนี้มาจากการ redirect ของ Google จึงมี `Sec-Fetch-Site: cross-site`
+ซึ่ง `middleware/origin.js` ปัจจุบันตอบ 403 `ORIGIN_DENIED`
+ต้องยกเว้นให้ **เฉพาะ** `GET /api/v1/auth/google/callback` เท่านั้น path อื่นคงเดิม
+
+ทุกกรณีตอบ 302 และล้าง cookie `g_oauth` (`Max-Age=0`, Path เดิม) · ไม่ตอบ JSON
+ปลายทางเมื่อผิดพลาด: `/login?error=<CODE>` หรือ `/admin/login?error=<CODE>` เมื่อ `entry=admin` ใน cookie
+ถ้าไม่มี cookie หรืออ่าน cookie ไม่ได้ ให้ใช้ `/login`
+
+ลำดับการตรวจ (หยุดที่ข้อแรกที่ไม่ผ่าน)
+
+| # | เงื่อนไข | ผล |
+|---|---|---|
+| 1 | เกิน rate limit | `RATE_LIMITED` |
+| 2 | Google ไม่ได้ตั้งค่า | `GOOGLE_NOT_CONFIGURED` |
+| 3 | query `error=access_denied` | `GOOGLE_CANCELLED` |
+| 4 | query `error` ค่าอื่น, ไม่มี cookie, cookie อ่านไม่ได้, เกิน 10 นาที, ไม่มี `code`, `state` ไม่ตรง | `GOOGLE_FAILED` |
+| 5 | แลก code ไม่สำเร็จ (HTTP ≠ 200, timeout 10 วินาที, ไม่มี `id_token`) | `GOOGLE_FAILED` |
+| 6 | id_token: `iss` ไม่ใช่ `https://accounts.google.com` หรือ `accounts.google.com` · `aud` ไม่ตรง client id · `exp` ≤ ตอนนี้ · `nonce` ไม่ตรง · ไม่มี `sub` หรือ `email` | `GOOGLE_FAILED` |
+| 7 | `email_verified !== true` (ต้องเป็น boolean `true`) | `GOOGLE_EMAIL_UNVERIFIED` |
+| 8 | ใช้กฎของบัญชีด้านล่าง | ตามตาราง |
+| 9 | error อื่นที่ไม่คาดคิด (เช่น unique ชนจากการแข่งกัน) | `GOOGLE_FAILED` (log แค่ `error.code` หรือ `error.name`) |
+
+**กฎของบัญชี** (ค้นหาโดย **รวม** แถว `status = 'deleted'` ด้วย)
+
+| ลำดับ | เจอ | สถานะบัญชี | ผล |
+|---|---|---|---|
+| a | `google_sub = sub` | deleted | `ACCOUNT_DELETED` |
+| a | `google_sub = sub` | suspended / banned (หลัง `refreshStatus`) | `SUSPENDED` |
+| a | `google_sub = sub` | active | เข้าสู่ระบบ |
+| b | อีเมลตรง (ไม่สนตัวพิมพ์) | deleted | `ACCOUNT_DELETED` |
+| b | อีเมลตรง และ `google_sub` เป็นค่าอื่นอยู่แล้ว | ใดๆ ยกเว้น deleted | `GOOGLE_ACCOUNT_MISMATCH` ห้ามเขียนทับ |
+| b | อีเมลตรง และ `google_sub` เป็น null | suspended / banned | `SUSPENDED` ไม่ผูก |
+| b1 | อีเมลตรง, `google_sub` เป็น null, `email_verified_at` **ไม่ว่าง** | active | ผูก `google_sub` **เก็บ `password_hash` และ session เดิมไว้** แล้วเข้าสู่ระบบ · audit `auth.google_link` (แบบเก็บรหัสผ่าน) · *(รอบ 2: สมัครด้วยอีเมล)* |
+| b2 | อีเมลตรง, `google_sub` เป็น null, `email_verified_at` **ว่าง** (บัญชีเก่า) | active | ผูก `google_sub` **ลบ `password_hash` (ตั้งเป็น NULL), ตั้ง `email_verified_at` = ตอนนี้ และ revoke ทุก session ของบัญชีนั้น** แล้วเข้าสู่ระบบ · audit `auth.google_link` (แบบลบรหัสผ่าน) |
+| c | ไม่เจอ | registration ≠ `open` | `REGISTRATION_CLOSED` |
+| c | ไม่เจอ | registration = `open` | สร้างบัญชีใหม่แล้วเข้าสู่ระบบ · audit `user.register` |
+
+- b2 ผูกบัญชีด้วย `UPDATE users SET google_sub = ?, password_hash = NULL, email_verified_at = ? WHERE id = ? AND google_sub IS NULL AND email_verified_at IS NULL` ถ้า `changes !== 1` → `GOOGLE_ACCOUNT_MISMATCH` แล้ว `revokeUserSessions` ก่อนสร้าง session ใหม่ (ทั้งหมดใน transaction เดียว)
+- b1 ผูกบัญชีด้วย `UPDATE users SET google_sub = ? WHERE id = ? AND google_sub IS NULL AND email_verified_at IS NOT NULL` ถ้า `changes !== 1` → `GOOGLE_ACCOUNT_MISMATCH` · ไม่ revoke session
+- เหตุผล (2026-12-12, ผู้ใช้อนุมัติ): ปิด pre-account hijacking เพราะการสมัครด้วยรหัสผ่านแบบเดิมไม่ยืนยันอีเมล พฤติกรรมเดียวกับ Firebase Auth · รอบ 2 (สมัครด้วยอีเมล) ผ่อนเป็น b1 สำหรับบัญชีที่ยืนยันอีเมลแล้ว
+- บัญชีใหม่: `role = member`, `is_owner = 0`, `status = active`, `password_hash = NULL`, `google_sub = sub`, `email = claim.email.trim()`, `email_verified_at = ตอนนี้`, `needs_display_name = 1` (รอบ 2)
+  - `display_name` = `toDisplayName(claim.name)` ถ้าได้ค่าว่างใช้ `emailLocalPart(email)` (ดู "สมัครด้วยอีเมล")
+- เข้าสู่ระบบสำเร็จ: revoke session เดิมใน cookie (ถ้ามี) → `createSession` → `Set-Cookie: sid=…` (รูปแบบเดิม) และล้าง `g_oauth` ใน response เดียวกัน (ใช้ `res.append('Set-Cookie', …)` สองครั้ง)
+- ปลายทางเมื่อสำเร็จ
+  - entry = `login` → `safeNextPath(cookie.next, false)`
+  - entry = `admin` และผู้ใช้มีสิทธิ์ `admin.access` → `safeNextPath(cookie.next, true)`
+  - entry = `admin` แต่ผู้ใช้ไม่มีสิทธิ์ → `/admin/login` (หน้าเว็บจะแสดง "บัญชีนี้ไม่มีสิทธิ์เข้าหลังบ้าน" เพราะมี user แล้ว)
+- **ห้าม** มี `code`, token, client secret, `id_token` หรือ `sub` ใน URL ปลายทาง, response body, log หรือ audit
+
+**audit**
+
+| action | actor / target | summary | เมื่อ |
+|---|---|---|---|
+| `user.register` | ผู้ใช้ใหม่ / user | `สมัครสมาชิก <display_name> (Google)` | สร้างบัญชีผ่าน Google |
+| `auth.google_link` | ผู้ใช้ / user | `ผูกบัญชี Google เข้ากับบัญชีเดิม (ลบรหัสผ่านเดิมและออกจากระบบทุกเครื่อง)` | กฎ b2 |
+| `auth.google_link` | ผู้ใช้ / user | `ผูกบัญชี Google เข้ากับบัญชีเดิม (อีเมลยืนยันแล้ว เก็บรหัสผ่านไว้)` | กฎ b1 (รอบ 2) |
+
+ไม่เขียน audit เมื่อเข้าสู่ระบบด้วย Google สำเร็จตามปกติ (เหมือนล็อกอินด้วยรหัสผ่าน) และไม่เขียน `auth.failed` สำหรับความผิดพลาดของ Google
+
+**rate limit** (ต่อ IP, 15 นาที, ใช้ตัวนับของ `createAuthRateLimit` ใน auth router)
+- `google-start-ip`: 30 ครั้ง
+- `google-callback-ip`: 30 ครั้ง
+
+### รหัสใน `?error=` และข้อความที่หน้าเว็บแสดง
+
+หน้า `/login` และ `/admin/login` อ่าน `?error=` แล้วแสดงในกล่องแจ้งด้านบนฟอร์ม
+แสดงแล้วให้ลบ `error` ออกจาก URL (`replace`) · รหัสที่ไม่รู้จักให้ใช้ข้อความของ `GOOGLE_FAILED` · ห้ามแสดงค่าจาก URL ตรงๆ
+
+| code | ข้อความ |
+|---|---|
+| `GOOGLE_CANCELLED` | ยกเลิกการเข้าสู่ระบบด้วย Google แล้ว |
+| `GOOGLE_FAILED` | เข้าสู่ระบบด้วย Google ไม่สำเร็จ ลองใหม่อีกครั้ง |
+| `GOOGLE_EMAIL_UNVERIFIED` | อีเมลของบัญชี Google นี้ยังไม่ได้ยืนยัน ยืนยันอีเมลกับ Google ก่อนแล้วลองใหม่ |
+| `GOOGLE_ACCOUNT_MISMATCH` | อีเมลนี้ผูกกับบัญชี Google อื่นแล้ว |
+| `ACCOUNT_DELETED` | บัญชีนี้ถูกลบแล้ว ติดต่อผู้ดูแล |
+| `REGISTRATION_CLOSED` | ตอนนี้ปิดรับสมัครสมาชิก บัญชี Google นี้ยังไม่มีบัญชีในเว็บ |
+| `SUSPENDED` | บัญชีนี้ถูกระงับหรือแบน ติดต่อผู้ดูแล |
+| `GOOGLE_NOT_CONFIGURED` | เว็บนี้ยังไม่ได้ตั้งค่าการเข้าสู่ระบบด้วย Google |
+| `RATE_LIMITED` | ทำรายการบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่ |
+
+### safeNextPath (ของกลาง backend + frontend)
+
+`safeNextPath(next, admin) → string` อยู่ที่ `backend/src/auth/nextPath.js` และ `frontend/src/lib/nextPath.js` (โค้ดแยกกัน พฤติกรรมเดียวกัน)
+- คืน `next` เมื่อผ่านทุกข้อ ไม่อย่างนั้นคืน `/admin` (admin = true) หรือ `/console`
+  1. เป็น string ยาว 1–512 ตัว
+  2. ตรง `^/(?:console|admin|account)(?:[/?#]|$)` (ตัวพิมพ์เล็กเท่านั้น)
+  3. ไม่ตรง `^/admin/login(?:[/?#]|$)`
+  4. ไม่มี `\`, ไม่มี `//` (ที่ไหนก็ได้), ไม่มี segment `..` (`/../` หรือลงท้าย `/..`)
+  5. ไม่มีอักขระควบคุมหรือช่องว่าง (`[\u0000- \u007f]`)
+- ชุดกรณีเดียวที่ทั้งสองฝั่งต้องผ่าน: `docs/contracts/next-path-cases.json` (เทสต้องอ่านไฟล์นี้ ห้ามคัดลอกกรณีไปไว้ในเทส)
+- หน้าเว็บใช้ `safeNextPath(location.state?.from, admin)` ทั้งตอนพาไปหลังล็อกอินด้วยรหัสผ่าน และตอนสร้างลิงก์ปุ่ม Google
+
+### ปุ่ม Google ในหน้าเว็บ
+
+```html
+<a href="/api/v1/auth/google/start?next=%2Fconsole&entry=login">เข้าสู่ระบบด้วย Google</a>
+```
+- สร้าง query ด้วย `URLSearchParams` · `entry=admin` เมื่ออยู่ที่ `/admin/login`
+- หน้าสมัครใช้ `next=/console&entry=login` · ข้อความปุ่ม: ล็อกอิน "เข้าสู่ระบบด้วย Google" / สมัคร "สมัครด้วย Google"
+
+## สมัครด้วยอีเมล + ตั้งชื่อที่แสดง (2026-12-12 รอบ 2)
+
+spec: `docs/superpowers/specs/2026-12-12-signup-email-otp-design.md` · plan: `docs/superpowers/plans/2026-12-12-signup-email-otp.md`
+ส่วนนี้คือ contract ที่ backend และ frontend ต้องยึดตรงกัน ถ้าขัดกับส่วนก่อนหน้า ให้ยึดส่วนนี้
+`POST /auth/verify-email { token }` ในตาราง Auth เดิม (ไม่เคยทำ) ถูกแทนด้วย flow นี้
+
+### user object (เพิ่ม 2 ฟิลด์)
+
+```json
+{
+  "user": {
+    "id": "0b6c1d8e-3f7a-4a51-9a0e-6f1f2b9c4d11",
+    "email": "nok@example.com",
+    "display_name": "nok",
+    "role": "member",
+    "is_owner": false,
+    "status": "active",
+    "avatar_color": "#1B9BD1",
+    "created_at": "2026-12-12T08:15:00.000Z",
+    "last_seen_at": "2026-12-12T08:15:00.000Z",
+    "has_password": true,
+    "email_verified": true,
+    "needs_display_name": true
+  },
+  "permissions": ["console.view", "console.use", "history.own"]
+}
+```
+- `email_verified`: `email_verified_at != null` · ห้ามส่งค่าเวลาออกไป (ไม่จำเป็น)
+- `needs_display_name`: `needs_display_name === 1` · `true` = หน้าเว็บต้องพาไป `/welcome` ก่อนเข้าหน้าสมาชิก
+- ใช้ `publicUser` ตัวเดียวกันทุกที่ (`/me`, login, complete, `PATCH /me`, `/admin/users`)
+
+### GET /site (เพิ่ม 1 ฟิลด์)
+
+- `email_signup`: `true` เมื่อ backend มีทั้ง `GMAIL_USER` และ `GMAIL_APP_PASSWORD` (= `createApp` ได้ `mailer` ที่ไม่ใช่ null) · ไม่ใช่ค่าใน `site_settings`
+- ตัวอย่าง: `{ …, "registration": "open", "google_login": true, "email_signup": true }`
+
+### POST /auth/signup/send-code
+
+perm: – · ขั้น ก และใช้ขอรหัสใหม่ (resend) ด้วย
+
+request
+```json
+{ "email": "Nok@Example.com" }
+```
+200 (body เดียวกันเสมอ ไม่ว่าอีเมลนี้มีบัญชีหรือไม่)
+```json
+{ "email": "nok@example.com", "expires_in_s": 600, "resend_after_s": 60 }
+```
+- `email` ในคำตอบ = อีเมลหลัง `trim().toLowerCase()` (หน้าเว็บใช้ค่านี้ในขั้นต่อไป)
+
+ลำดับการตรวจ (หยุดที่ข้อแรกที่ไม่ผ่าน)
+
+| # | เงื่อนไข | ผล |
+|---|---|---|
+| 1 | rate limit `signup-send-ip` 10/ชม., `signup-send-email` 5/ชม. (key = อีเมลตัวเล็ก, ถ้าไม่ใช่ string ใช้ `''`), `signup-send-all` 300/24 ชม. | 429 `RATE_LIMITED` + `Retry-After` |
+| 2 | registration ≠ `open` | 403 `REGISTRATION_CLOSED` "ตอนนี้ปิดรับสมัครสมาชิก" |
+| 3 | ไม่มี mailer | 503 `EMAIL_NOT_CONFIGURED` "เว็บนี้ยังไม่ได้ตั้งค่าการส่งอีเมล สมัครด้วย Google หรือติดต่อผู้ดูแล" |
+| 4 | `email` ไม่ใช่ string, ยาว > 254 หรือไม่ผ่าน `EMAIL_RE` (หลัง trim) | 400 `VALIDATION` `fields.email = "อีเมลไม่ถูกต้อง"` |
+| 5 | มีแถว `email_signups` ของอีเมลนี้ และ `now - sent_at < 60 วินาที` | 429 `RESEND_TOO_SOON` "ขอรหัสใหม่ได้อีกครั้งใน N วินาที" + `Retry-After: N` + `retry_after_s: N` ใน error |
+| 6 | หาบัญชีด้วย `findUserByEmailAnyStatus` | เจอ → แบบ "มีบัญชีแล้ว" · ไม่เจอ → แบบ "รหัสยืนยัน" |
+| 7 | upsert แถว (รหัสใหม่, `attempts = 0`, `verified_at`/`token_hash`/`token_expires_at` = null, `sent_at` = ตอนนี้, `expires_at` = +10 นาที) | แบบ "มีบัญชีแล้ว" ใช้รหัสสุ่มที่ไม่ส่ง |
+| 8 | ส่งอีเมล ถ้า `mailer.send` โยน error | ลบแถวนี้ (`DELETE … WHERE email = ? AND sent_at = ?`) แล้ว 502 `EMAIL_SEND_FAILED` "ส่งอีเมลไม่สำเร็จ ลองใหม่อีกครั้งในอีกสักครู่" · log แค่ `error.code \|\| error.name` |
+| 9 | ลบแถวที่ `sent_at` เก่ากว่า 24 ชม. | 200 |
+
+`RESEND_TOO_SOON` ตัวอย่าง
+```json
+{ "error": { "code": "RESEND_TOO_SOON", "message": "ขอรหัสใหม่ได้อีกครั้งใน 42 วินาที", "retry_after_s": 42 } }
+```
+
+### POST /auth/signup/verify-code
+
+request
+```json
+{ "email": "nok@example.com", "code": "048213" }
+```
+200
+```json
+{ "signup_token": "q3V0dW1l…(43 ตัว base64url)", "expires_at": "2026-12-12T08:45:00.000Z" }
+```
+
+ลำดับการตรวจ
+
+| # | เงื่อนไข | ผล |
+|---|---|---|
+| 1 | rate limit `signup-verify-ip` 30/15 นาที, `signup-verify-email` 15/15 นาที | 429 `RATE_LIMITED` |
+| 2 | `email` ผิดรูปแบบ (เหมือน send-code) | 400 `VALIDATION` `fields.email` |
+| 3 | `code` ไม่ใช่ string หรือหลังลบช่องว่าง (`/\s/g`) ไม่ตรง `^[0-9]{6}$` | 400 `VALIDATION` `fields.code = "ใส่รหัส 6 หลัก"` (ไม่นับครั้งผิด) |
+| 4 | จองครั้ง: `UPDATE email_signups SET attempts = attempts + 1 WHERE email = ? AND attempts < 5 AND expires_at > ?` ถ้า `changes = 0` → อ่านแถว: ไม่มีแถวหรือ `expires_at ≤ now` | 400 `CODE_EXPIRED` "รหัสหมดอายุแล้ว กดส่งรหัสอีกครั้ง" (เมื่อไม่มีแถวให้เทียบ dummy hash ด้วยเพื่อให้เวลาใกล้เคียง) |
+| 4b | `changes = 0` และ `attempts ≥ 5` | 400 `CODE_ATTEMPTS_EXCEEDED` "ใส่รหัสผิดครบ 5 ครั้งแล้ว กดส่งรหัสอีกครั้ง" |
+| 5 | `verifyPassword(code, code_hash)` ไม่ผ่าน และ `attempts` (หลังจอง) < 5 | 400 `INVALID_CODE` "รหัสไม่ถูกต้อง เหลือโอกาสอีก N ครั้ง" + `attempts_left: N` + `fields.code` |
+| 5b | ไม่ผ่าน และ `attempts` = 5 | 400 `CODE_ATTEMPTS_EXCEEDED` (ข้อความเดียวกับ 4b) |
+| 6 | ผ่าน | `UPDATE … SET verified_at = now, token_hash = sha256hex(token), token_expires_at = now + 30 นาที` → 200 |
+
+```json
+{ "error": { "code": "INVALID_CODE", "message": "รหัสไม่ถูกต้อง เหลือโอกาสอีก 3 ครั้ง", "attempts_left": 3, "fields": { "code": "รหัสไม่ถูกต้อง เหลือโอกาสอีก 3 ครั้ง" } } }
+```
+- รหัสถูกซ้ำอีกครั้ง (ก่อน complete) ออก token ใหม่แทนตัวเดิม
+- แถวหลอก (อีเมลที่มีบัญชีแล้ว) ทำงานผ่านทุกข้อเหมือนกัน แต่ไม่มีใครรู้รหัส
+
+### POST /auth/signup/complete
+
+request
+```json
+{ "signup_token": "q3V0dW1l…", "password": "maze-runner-8" }
+```
+201 → `{ user, permissions }` (user ตามตัวอย่างด้านบน: `has_password: true`, `email_verified: true`, `needs_display_name: true`) + `Set-Cookie: sid=…` (รูปแบบเดิม)
+
+| # | เงื่อนไข | ผล |
+|---|---|---|
+| 1 | rate limit `signup-complete-ip` 10/ชม. | 429 `RATE_LIMITED` |
+| 2 | registration ≠ `open` | 403 `REGISTRATION_CLOSED` |
+| 3 | `password` ไม่ใช่ string หรือยาวไม่อยู่ใน 8–1024 | 400 `VALIDATION` `fields.password = "รหัสผ่านต้องยาวอย่างน้อย 8 ตัว"` |
+| 4 | `signup_token` ไม่ใช่ string ยาว 20–100, ไม่พบ `token_hash`, หรือ `token_expires_at ≤ now` | 400 `SIGNUP_TOKEN_INVALID` "ขั้นตอนสมัครหมดอายุ เริ่มใหม่อีกครั้ง" |
+| 5 | (ใน transaction) อีเมลของแถวมีบัญชีแล้ว (`findUserByEmailAnyStatus`) | ลบแถว แล้ว 409 `EMAIL_TAKEN` "อีเมลนี้มีบัญชีแล้ว ไปที่หน้าเข้าสู่ระบบ" |
+| 6 | (ใน transaction เดียวกัน) `DELETE FROM email_signups WHERE token_hash = ?` ต้อง `changes = 1` (ไม่อย่างนั้น `SIGNUP_TOKEN_INVALID`) → `createUser({ email: row.email, displayName: emailLocalPart(row.email), password, emailVerifiedAt: now, needsDisplayName: true })` | — |
+| 7 | audit `user.register` "สมัครสมาชิก <display_name> (อีเมล)" → revoke session เดิมใน cookie → `createSession` | 201 |
+| 8 | unique ชนจากการแข่งกัน (Google สมัครพร้อมกัน) | 409 `EMAIL_TAKEN` |
+
+- `toDisplayName(raw)` (ใหม่ 2026-12-12): แทนทุกตัวที่ไม่อยู่ใน `[\p{L}\p{Mn}\p{Mc}\p{N}]` หรืออยู่ในกลุ่มข้อ 4 ด้วยช่องว่าง → ยุบช่องว่าง → ลบเครื่องหมายประกอบที่อยู่ต้นคำ (`/(^| )[\p{Mn}\p{Mc}]+/gu` → `'$1'`) → ยุบช่องว่าง + `trim()` → ตัดที่ 40 code point → `trim()` อีกครั้ง · ผลลัพธ์ผ่าน `validateDisplayName` เสมอ ถ้าไม่ว่าง
+- `emailLocalPart(email)` = `toDisplayName(ส่วนหน้า @)` ถ้าว่างใช้ `"สมาชิก"` (เช่น `nok.s_99@x.com` → `"nok s 99"`) · ใช้ทั้งสมัครด้วยอีเมลและ Google ที่ไม่มีชื่อ
+- ชื่อเดิมในฐานข้อมูลไม่ต้องแก้ กฎใหม่ใช้ตอนตั้งหรือแก้ชื่อเท่านั้น
+- `npm run create-owner --name` ต้องผ่าน `validateDisplayName` ด้วย ไม่ผ่าน → พิมพ์ข้อความ error แล้ว exit 1 (เก็บค่าที่ยุบช่องว่างแล้ว)
+
+### PATCH /me
+
+perm: login (`requireLogin`) · rate limit `profile-user` 20/15 นาที
+
+request
+```json
+{ "display_name": "นกน้อย" }
+```
+200 → `{ user, permissions }` (`needs_display_name: false`)
+- ตรวจ `validateDisplayName` (**ผู้ใช้ตัดสิน 2026-12-12: ชื่อมีได้แค่ตัวอักษรกับตัวเลข ห้ามอีโมจิ**)
+  1. ต้องเป็น string → `trim()` → ยุบช่องว่างที่ติดกัน (`/\s+/g` → `' '`)
+  2. ยาว 1–40 code point
+  3. ทั้งชื่อต้องตรง `/^[\p{L}\p{N}][\p{L}\p{Mn}\p{Mc}\p{N}]*( [\p{L}\p{N}][\p{L}\p{Mn}\p{Mc}\p{N}]*)*$/u` คือแต่ละคำขึ้นต้นด้วยตัวอักษรหรือตัวเลข แล้วตามด้วยตัวอักษร ตัวเลข หรือเครื่องหมายประกอบ (`\p{Mn}\p{Mc}` = สระบน/ล่างและวรรณยุกต์ไทย) · เว้นวรรคเดียวระหว่างคำ (เช่น "สมชาย ใจดี") · กันวรรณยุกต์ลอยและ Zalgo
+  4. ห้ามมี `/[\p{Default_Ignorable_Code_Point}\p{Extended_Pictographic}]/u` · ครอบ variation selector (FE00–FE0F, E0100–E01EF), ตัวที่มองไม่เห็น (Hangul filler ㅤ, U+180B, U+034F, U+17B4 ฯลฯ) และอักษรที่เป็นอีโมจิด้วย (เช่น ℹ U+2139) · ไม่มีอักษรไทยตัวไหนอยู่ในสองกลุ่มนี้ (QA 2026-12-12)
+  - ไม่ผ่าน → 400 `VALIDATION` `fields.display_name = "ชื่อใช้ได้เฉพาะตัวอักษรและตัวเลข ยาว 1–40 ตัว"`
+  - หน้าเว็บใช้กฎเดียวกันทุกข้อ (`features/auth/validate.js`) และบอกกฎใต้ช่องชื่อ
+- เก็บค่าหลัง trim + ยุบช่องว่าง · `UPDATE users SET display_name = ?, needs_display_name = 0 WHERE id = ?`
+- audit `user.profile` "ตั้งชื่อที่แสดงเป็น <ชื่อ>" + before `{ display_name }` / after `{ display_name }` (เขียนทุกครั้งที่สำเร็จ รวมตอนบันทึกชื่อเดิมจากหน้า `/welcome`)
+- 401 `UNAUTHENTICATED` เมื่อไม่ล็อกอิน · ฟิลด์อื่นใน body ไม่สนใจ
+
+### อีเมลที่ส่ง (ภาษาไทย, text + html แบบเรียบ, ไม่มีลิงก์ ไม่มีรูป)
+
+`<site>` = `site_settings.title` (ค่าเริ่มต้น `mBot2 Maze Ops`) · ผู้ส่ง `{ name: MAIL_FROM_NAME, address: GMAIL_USER }`
+
+**แบบรหัสยืนยัน**
+- หัวเรื่อง: `รหัสยืนยันการสมัครสมาชิก <site>` (ห้ามใส่รหัสในหัวเรื่อง)
+- เนื้อหา (text)
+  ```
+  รหัสยืนยันของคุณคือ 048213
+
+  ใส่รหัสนี้ในหน้าสมัครสมาชิก รหัสใช้ได้ 10 นาที
+  ถ้าคุณไม่ได้สมัครสมาชิก <site> ไม่ต้องทำอะไร อีเมลนี้จะไม่มีผลกับคุณ
+  ห้ามบอกรหัสนี้กับใคร ทีมงานจะไม่ขอรหัสนี้จากคุณ
+  ```
+
+**แบบมีบัญชีแล้ว**
+- หัวเรื่อง: `มีคนขอสมัครสมาชิก <site> ด้วยอีเมลของคุณ`
+- เนื้อหา (text)
+  ```
+  มีการขอสมัครสมาชิกด้วยอีเมลนี้ แต่อีเมลนี้มีบัญชีใน <site> อยู่แล้ว
+  เข้าสู่ระบบได้ที่หน้าเข้าสู่ระบบของเว็บ ด้วยวิธีที่ใช้ตอนสมัคร (Google หรืออีเมลและรหัสผ่าน)
+  ถ้าคุณไม่ได้ทำรายการนี้ ไม่ต้องทำอะไร บัญชีของคุณยังปลอดภัย
+  ```
+- html ของทั้งสองแบบมีข้อความเดียวกัน ค่าทุกตัวที่แทรกต้อง escape HTML (`<site>` มาจากหลังบ้าน)
+
+### ค่าตั้ง (backend/.env)
+
+| ตัวแปร | บังคับ | หมายเหตุ |
+|---|---|---|
+| `GMAIL_USER` | ใช่ (เพื่อเปิด) | อีเมล Gmail ผู้ส่ง · trim |
+| `GMAIL_APP_PASSWORD` | ใช่ (เพื่อเปิด) | App Password 16 ตัว · ตัดช่องว่างทั้งหมดตอนอ่าน (`replace(/\s+/g, '')`) · ห้าม log |
+| `MAIL_FROM_NAME` | ไม่ | ค่าเริ่มต้น `mBot2 Maze Ops` · ตัด `\r` `\n` · ยาวไม่เกิน 100 |
+
+- ตั้งไม่ครบ → `mailer = null` → `/site.email_signup = false`, send-code ตอบ 503 · เว็บส่วนอื่นทำงานปกติ
+- transport: `smtp.gmail.com:465` `secure: true` (ตายตัว ไม่มีตัวแปรให้เปลี่ยน) · วิธีตั้งค่า: `docs/EMAIL_SETUP.md`
+
+### หน้าเว็บ
+
+- `/register`: ขั้น ก (Google + อีเมล) → ข (รหัส) → ค (รหัสผ่าน) ในหน้าเดียว · `signup_token` อยู่ใน state ของ component เท่านั้น
+- หลัง complete สำเร็จ: อัปเดต user ใน auth context แล้ว `navigate('/welcome', { replace: true, state: { from: '/console' } })`
+- `/welcome`: นอก `PublicLayout` (ข้าง `/login`, `/register`) ต้องล็อกอิน · `RequirePerm` พาผู้ใช้ที่ `needs_display_name === true` มาที่นี่ด้วย `state.from` = path เดิม · บันทึกแล้วไป `safeNextPath(state.from, false)`
+- Google callback ไม่ต้องรู้เรื่อง `/welcome` (redirect ไป `next` ตามเดิม แล้ว guard พามาเอง)
+- `/account`: ฟอร์มชื่อที่แสดง (`PATCH /me`) + ส่วนรหัสผ่านเดิม

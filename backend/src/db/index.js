@@ -5,13 +5,49 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const SCHEMA = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
+const USERS_DEFINITION = /CREATE TABLE IF NOT EXISTS users (\([\s\S]*?\n\));/.exec(SCHEMA)[1];
+const quoteIdent = (name) => '"' + String(name).replaceAll('"', '""') + '"';
+
+/**
+ * Migration 004 for databases created before Google sign-in: SQLite cannot drop NOT NULL,
+ * so the users table is rebuilt once (https://sqlite.org/lang_altertable.html#otheralter).
+ */
+function upgradeUsersTable(sqlite) {
+  const columns = sqlite.prepare('PRAGMA table_info(users)').all();
+  const passwordHash = columns.find((column) => column.name === 'password_hash');
+  if (passwordHash?.notnull !== 1 && columns.some((column) => column.name === 'google_sub')) return;
+  const list = columns.map((column) => quoteIdent(column.name)).join(', ');
+  sqlite.exec('PRAGMA foreign_keys = OFF');
+  try {
+    sqlite.exec('BEGIN');
+    try {
+      sqlite.exec('CREATE TABLE users_new ' + USERS_DEFINITION);
+      sqlite.exec('INSERT INTO users_new (' + list + ') SELECT ' + list + ' FROM users');
+      sqlite.exec('DROP TABLE users');
+      sqlite.exec('ALTER TABLE users_new RENAME TO users');
+      sqlite.exec(`UPDATE site_settings SET value = '"open"' WHERE key = 'registration' AND value = '"invite"'`);
+      if (sqlite.prepare('PRAGMA foreign_key_check').all().length) throw new Error('users rebuild broke a foreign key');
+      sqlite.exec('COMMIT');
+    } catch (error) {
+      sqlite.exec('ROLLBACK');
+      throw error;
+    }
+  } finally {
+    sqlite.exec('PRAGMA foreign_keys = ON');
+  }
+}
 
 export function openDb(path = ':memory:') {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const sqlite = new DatabaseSync(path);
   sqlite.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
   sqlite.exec(SCHEMA);
+  upgradeUsersTable(sqlite);
   const additions = {
+    users: {
+      email_verified_at: 'TEXT',
+      needs_display_name: 'INTEGER NOT NULL DEFAULT 0 CHECK (needs_display_name IN (0, 1))',
+    },
     missions: {
       expected_goal_count: 'INTEGER NOT NULL DEFAULT 1 CHECK (expected_goal_count >= 1)',
       current_phase: "TEXT NOT NULL DEFAULT 'ENDED'",

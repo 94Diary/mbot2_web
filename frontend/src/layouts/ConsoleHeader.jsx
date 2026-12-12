@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { ROLE_LABEL, roleOf, useAuth } from '../lib/auth.jsx';
 import { useToast } from '../lib/toast.jsx';
-import { useSite } from '../lib/site.jsx';
+import { useSite } from '../lib/useSite.js';
 import { useTheme } from '../lib/theme.js';
 import { Banner, Button, Icon, UserAvatar } from '../ui/index.js';
 
@@ -52,12 +52,14 @@ function UserMenu() {
 
 export function ConsoleHeader() {
   const { user, isAdmin } = useAuth();
+  const { pathname } = useLocation();
   const [menu, setMenu] = useState(false);
+  // เปลี่ยนหน้า → ปิดเมนูระหว่าง render (ไม่ setState ใน effect)
+  const [menuPath, setMenuPath] = useState(pathname);
+  if (menuPath !== pathname) { setMenuPath(pathname); setMenu(false); }
   const { site, announcements, dismiss } = useSite();
   const { theme, toggle } = useTheme();
-  const { pathname } = useLocation();
   const inAdmin = pathname.startsWith('/admin');
-  useEffect(() => setMenu(false), [pathname]);
   return (
     <>
       {site.maintenance && isAdmin ? (

@@ -95,17 +95,29 @@ test('announcements: CRUD and active filtering by audience', async () => {
   assert.equal((await a.del(`/api/v1/admin/announcements/${created.body.id}`)).status, 204);
 });
 
-test('settings validate, audit, and invites register members', async () => {
+test('settings validate, audit, and invites are created but never consumed by register', async () => {
   const a = await loggedIn(t.base, admin);
   assert.equal((await a.patch('/api/v1/admin/settings', { registration: 'maybe' })).status, 400);
-  assert.equal((await a.patch('/api/v1/admin/settings', { title: 'Maze Lab', registration: 'invite' })).body.title, 'Maze Lab');
+  const invite400 = await a.patch('/api/v1/admin/settings', { registration: 'invite' });
+  assert.equal(invite400.status, 400);
+  assert.equal(invite400.body.error.fields.registration, 'ค่าไม่ถูกต้อง');
+  const closed = await a.patch('/api/v1/admin/settings', { title: 'Maze Lab', registration: 'closed' });
+  assert.equal(closed.status, 200);
+  assert.equal(closed.body.title, 'Maze Lab');
+  assert.equal((await client(t.base).get('/api/v1/site')).body.registration, 'closed');
+  // Invite codes are only honoured while registration is open.
+  assert.equal((await a.patch('/api/v1/admin/settings', { registration: 'open' })).status, 200);
   assert.equal((await client(t.base).get('/api/v1/site')).body.title, 'Maze Lab');
   assert.equal((await a.post('/api/v1/admin/invites', { role: 'admin' })).status, 403);
   const invite = (await a.post('/api/v1/admin/invites', {})).body;
+  // Invite codes are still created, but /auth/register is retired (410) and never consumes them.
+  assert.ok(invite.code);
   const reg = await client(t.base).post('/api/v1/auth/register', {
     display_name: 'New', email: 'new@test.local', password: 'long-enough-pass-1', invite: invite.code,
   });
-  assert.equal(reg.status, 201);
+  assert.equal(reg.status, 410);
+  assert.equal(reg.body.error.code, 'EMAIL_SIGNUP_REQUIRED');
+  assert.equal(t.db.prepare('SELECT used_at FROM invites WHERE code = ?').get(invite.code).used_at, null);
   const bytes = Buffer.from(await fetch(`${t.base}/api/v1/admin/audit/export.csv`, { headers: { Cookie: a.cookie() } })
     .then((r) => r.arrayBuffer()));
   assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]); // BOM ให้ Excel อ่านภาษาไทยถูก
@@ -148,4 +160,15 @@ test('activity groups audit entries into categories with facets and a failed fil
   assert.equal((await a.get('/api/v1/admin/activity?range=1y')).status, 400);
   const m = await loggedIn(t.base, member);
   assert.equal((await m.get('/api/v1/admin/activity')).status, 403);
+});
+
+test('admin user list exposes has_password but never google_sub', async () => {
+  const a = await loggedIn(t.base, admin);
+  const list = await a.get('/api/v1/admin/users?page_size=50');
+  assert.equal(list.status, 200);
+  for (const item of list.body.items) {
+    assert.equal(typeof item.has_password, 'boolean');
+    assert.equal(Object.hasOwn(item, 'google_sub'), false);
+    assert.equal(Object.hasOwn(item, 'password_hash'), false);
+  }
 });

@@ -20,6 +20,127 @@
 /* ===== auth ===== */
 .authwrap { flex: 1; display: grid; place-items: center; padding: 32px 16px; }
 .authbox { width: 100%; max-width: 440px; }
+.authbox.card.pad { gap: 16px; padding: 28px; }
+.authbox h1 + p { margin-top: 6px; }
+.authbox form.col { gap: 14px; }
+
+/* ===== ล็อกอิน/สมัคร แบบ A2 (docs/mockup/auth-a2.html) ===== */
+.auth { flex: 1; min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); background: var(--bg); }
+.auth-hero { position: relative; overflow: hidden; isolation: isolate; display: flex; flex-direction: column; gap: 28px; padding: 28px 56px 56px; background: var(--auth-side); border-right: 1px solid var(--line); }
+.auth-map { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; }
+.auth-map.band { display: none; }
+.auth-grid { fill: none; stroke: var(--line-2); stroke-width: 1; }
+.auth-lane { fill: none; stroke: var(--line); stroke-width: 16; stroke-linecap: round; stroke-linejoin: round; }
+.auth-lane.thin { stroke-width: 10; }
+.auth-route { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: auth-draw 2.6s var(--ease-out) 0.3s both; }
+.auth-route.bot1 { stroke: var(--bot-1); }
+.auth-route.thin { stroke-width: 3; }
+.auth-route.bot2 { stroke: var(--bot-2); animation-delay: 1.4s; animation-duration: 1.6s; }
+.auth-goal { fill: var(--go); transform-box: fill-box; transform-origin: center; animation: auth-goal 0.5s var(--ease-out) 2.2s both; }
+@keyframes auth-draw { from { stroke-dashoffset: 1; } }
+@keyframes auth-goal { from { opacity: 0; transform: scale(0.4); } }
+.auth-brand { align-self: flex-start; display: inline-flex; align-items: center; gap: 12px; font-family: var(--font-head); font-weight: 700; font-size: 17px; color: var(--ink); text-decoration: none; }
+.auth-brand:hover { color: var(--ink); }
+.auth-pitch { margin: auto 0; max-width: 560px; }
+.auth-headline { font-family: var(--font-head); font-weight: 700; font-size: clamp(36px, 5cqi, 62px); line-height: 1.1; letter-spacing: -0.02em; color: var(--ink); text-wrap: balance; }
+.auth-headline em { font-style: normal; color: var(--orange-ink); }
+.auth-tag { margin-top: 16px; max-width: 380px; font-size: 16px; color: var(--ink-3); }
+
+.auth-main { display: flex; flex-direction: column; min-width: 0; padding: 18px 24px 56px; background: var(--auth-glow), var(--bg); }
+.auth-top { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.auth-back { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border-radius: var(--r-pill); color: var(--ink-3); font-size: 14px; text-decoration: none; transition: color 0.2s, background 0.2s; }
+.auth-back:hover { color: var(--ink); background: var(--line-2); }
+.auth-back .icon { transition: transform 0.3s var(--ease-out); }
+.auth-back:hover .icon { transform: translateX(-3px); }
+.auth-body { flex: 1; display: grid; place-items: center; padding: 24px 0; }
+
+.auth-form { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 14px; }
+.auth-form > header { margin-bottom: 4px; }
+.auth-title { font-size: 32px; line-height: 1.15; letter-spacing: -0.01em; }
+.auth-sub { margin-top: 6px; color: var(--ink-3); font-size: 15px; }
+.auth-or { display: flex; align-items: center; gap: 12px; color: var(--ink-4); font-size: 13px; }
+.auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+
+/* ช่องกรอกแบบป้ายอยู่ในกรอบ (ยังเป็น <label> จริงของ ui/Field) */
+.auth-form .field { position: relative; }
+.auth-form .field > label { position: absolute; top: 8px; left: 14px; z-index: 1; font-size: 12px; font-weight: 500; color: var(--ink-3); pointer-events: none; }
+.auth-form .in { min-height: 56px; padding: 24px 14px 6px; background: var(--solid); transition: border-color 0.2s, box-shadow 0.2s; }
+.auth-form .in:focus { outline: none; border-color: var(--orange); box-shadow: 0 0 0 4px var(--focus-ring); }
+.auth-form .in.bad:focus { border-color: var(--red-ink); box-shadow: 0 0 0 4px color-mix(in srgb, var(--red-ink) 22%, transparent); }
+.auth-forgot { align-self: flex-end; margin-top: -6px; font-size: 14px; }
+
+.gbtn { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 48px; padding: 0 18px; border-radius: var(--r-pill); border: 1px solid var(--google-line); background: var(--google-bg); color: var(--google-ink); font-weight: 500; font-size: 15px; text-decoration: none; transition: background 0.2s, transform 0.2s var(--ease-out); }
+.gbtn:hover { color: var(--google-ink); background: color-mix(in srgb, var(--google-ink) 8%, var(--google-bg)); }
+.gbtn:active { transform: translateY(1px); }
+.gbtn[aria-busy='true'] { cursor: progress; }
+.gbtn-mark, .gbtn-spin { width: 18px; height: 18px; flex: none; }
+.gbtn-mark .g-red { fill: var(--google-g-red); }
+.gbtn-mark .g-blue { fill: var(--google-g-blue); }
+.gbtn-mark .g-yellow { fill: var(--google-g-yellow); }
+.gbtn-mark .g-green { fill: var(--google-g-green); }
+.gbtn-spin { border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.9s linear infinite; }
+
+.btn.auth-cta { width: 100%; margin-top: 4px; box-shadow: var(--shadow-cta); }
+.btn.auth-cta .icon { transition: transform 0.3s var(--ease-out); }
+.btn.auth-cta:hover .icon { transform: translateX(4px); }
+.auth-foot { text-align: center; font-size: 14px; color: var(--ink-3); }
+.auth-foot a { color: var(--ink); font-weight: 600; text-decoration-color: var(--orange); text-underline-offset: 4px; }
+.auth-foot a:hover { color: var(--orange-ink); }
+.auth-legal { text-align: center; font-size: 13px; line-height: 1.6; color: var(--ink-3); }
+.auth-legal a { color: var(--ink-2); text-underline-offset: 3px; white-space: nowrap; }
+
+.pwmeter { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
+.pwmeter-bars { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.pwmeter-bars > span { height: 4px; border-radius: var(--r-pill); background: var(--raise); transition: background 0.25s; }
+.pwmeter.weak .on { background: var(--red-ink); }
+.pwmeter.fair .on { background: var(--warn); }
+.pwmeter.good .on, .pwmeter.strong .on { background: var(--go); }
+.pwmeter-text { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.pwmeter-score b { color: var(--ink-2); font-weight: 600; }
+
+/* สมัครด้วยอีเมล 3 ขั้น + ตั้งชื่อที่แสดง (spec 2026-12-12 signup-email-otp) */
+.signup, .signup-form { display: flex; flex-direction: column; gap: 14px; }
+.signup-meter { display: flex; flex-direction: column; gap: 8px; }
+.signup-track { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 0; padding: 0; list-style: none; }
+.signup-track > li { height: 4px; border-radius: var(--r-pill); background: var(--raise); transition: background 0.3s var(--ease-out); }
+.signup-track > li.done { background: var(--go); }
+.signup-track > li.now { background: var(--orange); }
+.signup-step { font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.signup-sent, .signup-verified { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; color: var(--ink-2); }
+.signup-sent > .icon { flex: none; margin-top: 2px; color: var(--blue-ink); }
+.signup-verified > .icon { flex: none; margin-top: 2px; color: var(--go); }
+.signup-email { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.auth-form .in.code-in { min-height: 64px; padding-top: 26px; font-family: var(--font-mono); font-size: 22px; font-variant-numeric: tabular-nums; letter-spacing: 0.45em; }
+.signup-resend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.signup-note { font-size: 13px; color: var(--ink-3); }
+.signup-change { align-self: flex-start; min-height: 36px; font-size: 14px; }
+.auth-foot .link { min-height: 36px; font-size: inherit; }
+.namehint { display: flex; justify-content: space-between; gap: 4px 12px; }
+.namecount { flex: none; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.namecount.over { color: var(--red-ink); }
+.acct-section { display: flex; flex-direction: column; gap: 12px; }
+.acct-section + .acct-section { padding-top: 18px; border-top: 1px solid var(--line); }
+.acct-h { font-size: 18px; }
+
+@container app (max-width: 900px) {
+  .auth { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .auth-hero { min-height: 104px; margin: 16px 16px 0; padding: 12px 16px; gap: 8px; justify-content: space-between; border: 1px solid var(--line); border-radius: var(--r-card); }
+  .auth-map.wide { display: none; }
+  .auth-map.band { display: block; inset: 4px 8px auto auto; width: 144px; height: 64px; }
+  .auth-brand { gap: 8px; font-size: 14px; }
+  .auth-brand .logobox { width: 28px; height: 28px; border-radius: var(--r-small); }
+  .auth-pitch { margin: 0; }
+  .auth-headline { font-size: 22px; line-height: 1.2; letter-spacing: 0; }
+  .auth-headline br, .auth-tag { display: none; }
+  .auth-main { padding: 8px 16px 28px; background: var(--bg); }
+  .auth-body { place-items: start center; padding: 8px 0 0; }
+  .auth-title { font-size: 28px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-route, .auth-goal { animation: none !important; }
+  .signup-track > li { transition: none; }
+}
 
 /* ===== console ===== */
 .conbody { flex: 1; display: flex; flex-direction: column; }

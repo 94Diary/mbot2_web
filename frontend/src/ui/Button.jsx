@@ -20,7 +20,7 @@ export function Button({
     return <Link to={to} className={cls} aria-label={iconOnly ? label : undefined} {...rest}>{content}</Link>;
   }
   return (
-    <button type="button" className={cls} disabled={loading || rest.disabled} aria-label={iconOnly ? label : undefined} {...rest}>
+    <button type="button" className={cls} aria-label={iconOnly ? label : undefined} {...rest} disabled={loading || rest.disabled}>
       {content}
     </button>
   );

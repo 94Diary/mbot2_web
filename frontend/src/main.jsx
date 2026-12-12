@@ -9,12 +9,12 @@ import { ConsoleLayout } from './layouts/ConsoleLayout.jsx';
 import { ErrorBoundary } from './layouts/ErrorBoundary.jsx';
 import { MaintenanceGate, RequirePerm } from './layouts/guards.jsx';
 import { SiteFooter, SiteHeader, TopBanners } from './layouts/SiteHeader.jsx';
-import { AuthProvider } from './lib/auth.jsx';
+import { AuthProvider } from './lib/AuthProvider.jsx';
 import { RobotPrefsProvider } from './lib/robots.jsx';
 import { SiteProvider } from './lib/site.jsx';
 import { SIM_ACTIVE, useTelemetry } from './lib/telemetry.jsx';
 import { ToastProvider } from './lib/toast.jsx';
-import { Account, Login, NotFound, Register } from './pages/Auth.jsx';
+import { Account, Login, NotFound, Register, Welcome } from './pages/Auth.jsx';
 import { Home } from './pages/Home.jsx';
 import { Announcements } from './pages/admin/Announcements.jsx';
 import { Audit } from './pages/admin/Audit.jsx';
@@ -77,9 +77,10 @@ function App() {
       <Route element={<Root />}>
         <Route path="login" element={<Login />} />
         <Route path="admin/login" element={<Login admin />} />
+        <Route path="register" element={<Register />} />
+        <Route path="welcome" element={<Welcome />} />
         <Route element={<PublicLayout />}>
           <Route index element={<Home />} />
-          <Route path="register" element={<Register />} />
           <Route path="lessons" element={<LessonsIndex />} />
           <Route path="lessons/:slug" element={<Lesson />} />
           <Route path="robot" element={<Robot />} />

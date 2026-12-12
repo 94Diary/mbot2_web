@@ -4,7 +4,7 @@ import { useConsent } from '../features/consent/CookieConsent.jsx';
 import { LogoMark, ThemeButton } from '../features/design/Brand.jsx';
 import { ROLE_LABEL, roleOf, useAuth } from '../lib/auth.jsx';
 import { useToast } from '../lib/toast.jsx';
-import { useSite } from '../lib/site.jsx';
+import { useSite } from '../lib/useSite.js';
 import { Banner, Icon } from '../ui/index.js';
 
 /** แถบแจ้งเตือนบนสุดทุกหน้า: โหมดปิดปรับปรุง (ผู้ดูแล) + ประกาศ */
@@ -39,10 +39,12 @@ function UserMenu() {
       setSigningOut(false);
     }
   };
-  const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const { pathname } = useLocation();
-  useEffect(() => setOpen(false), [pathname]);
+  const [open, setOpen] = useState(false);
+  // เปลี่ยนหน้า → ปิดเมนูระหว่าง render (ไม่ setState ใน effect)
+  const [menuPath, setMenuPath] = useState(pathname);
+  if (menuPath !== pathname) { setMenuPath(pathname); setOpen(false); }
   useEffect(() => {
     if (!open) return undefined;
     const close = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };

@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import WebSocket from 'ws';
-import { client, loggedIn, makeUser, startTestApp, setSettings, ORIGIN } from './helpers.js';
+import { client, codeFrom, fakeMailer, loggedIn, makeUser, startTestApp, setSettings, ORIGIN } from './helpers.js';
 import { sessionCookie } from '../src/auth/sessions.js';
 import { readConfig } from '../src/config/security.js';
+import { createUser } from '../src/auth/users.js';
 
 async function fixture(fn, options = {}) {
   const t = await startTestApp(options);
-  try { await fn(t); } finally { await t.close(); }
+  try { await fn({ ...t, mailer: options.mailer }); } finally { await t.close(); }
 }
 
 test('guests cannot stop or read a mission; public site remains readable', () => fixture(async (t) => {
@@ -66,15 +67,18 @@ test('IP budget cannot be bypassed using a different forwarded IP and account', 
   assert.equal((await client(t.base).post('/api/v1/auth/login', { email: 'new@test.local', password: 'wrong' })).status, 429);
 }));
 
-test('registration ignores requested administrator privileges', () => fixture(async (t) => {
-  await setSettings(t.db, { registration: 'open' });
-  const result = await client(t.base).post('/api/v1/auth/register', {
-    email: 'role@test.local', display_name: 'Role', password: 'valid-long-password', role: 'admin', is_owner: true,
+test('email sign-up ignores requested administrator privileges', () => fixture(async (t) => {
+  const c = client(t.base);
+  await c.post('/api/v1/auth/signup/send-code', { email: 'role@test.local', role: 'admin' });
+  const verified = await c.post('/api/v1/auth/signup/verify-code', { email: 'role@test.local', code: codeFrom(t.mailer.sent[0]) });
+  const result = await c.post('/api/v1/auth/signup/complete', {
+    signup_token: verified.body.signup_token, password: 'valid-long-password', role: 'admin', is_owner: true, email: 'other@test.local',
   });
   assert.equal(result.status, 201);
   assert.equal(result.body.user.role, 'member');
   assert.equal(result.body.user.is_owner, false);
-}));
+  assert.equal(result.body.user.email, 'role@test.local');
+}, { mailer: fakeMailer() }));
 
 test('secure cookie mode is applied to login and logout; production requires it', () => fixture(async (t) => {
   const user = await makeUser(t.db, 'secure');
@@ -110,12 +114,27 @@ test('successful login rotates the presented session and existing passwords stil
   assert.ok((await c.get('/api/v1/me')).body.user);
 }));
 
-test('new accounts require 12 characters and cannot submit oversized passwords', () => fixture(async (t) => {
-  await setSettings(t.db, { registration: 'open' });
+test('new accounts require 8 characters and cannot submit oversized passwords', () => fixture(async (t) => {
   const c = client(t.base);
-  const b = { email: 'short@test.local', display_name: 'Short' };
-  assert.equal((await c.post('/api/v1/auth/register', { ...b, password: 'elevenchars' })).status, 400);
-  assert.equal((await c.post('/api/v1/auth/register', { ...b, password: 'x'.repeat(1025) })).status, 400);
+  await c.post('/api/v1/auth/signup/send-code', { email: 'short@test.local' });
+  const { signup_token } = (await c.post('/api/v1/auth/signup/verify-code', { email: 'short@test.local', code: codeFrom(t.mailer.sent[0]) })).body;
+  const seven = await c.post('/api/v1/auth/signup/complete', { signup_token, password: 'sevench' });
+  assert.equal(seven.status, 400);
+  assert.equal(seven.body.error.fields.password, 'รหัสผ่านต้องยาวอย่างน้อย 8 ตัว');
+  assert.equal((await c.post('/api/v1/auth/signup/complete', { signup_token, password: 'x'.repeat(1025) })).status, 400);
+  assert.equal((await client(t.base).post('/api/v1/auth/signup/complete', { signup_token, password: 'eightchr' })).status, 201);
+}, { mailer: fakeMailer() }));
+
+test('account without a password cannot log in even with the dummy password', () => fixture(async (t) => {
+  await createUser(t.db, { email: 'g@test.local', displayName: 'G', password: null });
+  const dummy = await client(t.base).post('/api/v1/auth/login', { email: 'g@test.local', password: 'unknown-account-dummy-password' });
+  assert.equal(dummy.status, 401);
+  assert.equal(dummy.body.error.code, 'BAD_CREDENTIALS');
+  assert.equal(dummy.headers.get('set-cookie'), null);
+  const empty = await client(t.base).post('/api/v1/auth/login', { email: 'g@test.local', password: '' });
+  assert.ok([400, 401].includes(empty.status), String(empty.status));
+  const failed = t.db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'auth.failed'").get().n;
+  assert.ok(failed >= 1);
 }));
 
 
@@ -128,9 +147,28 @@ test('password-change attempts are limited separately from login', () => fixture
   assert.equal((await c.post('/api/v1/me/password', { current: 'wrong', next: 'valid-new-password' })).status, 429);
 }));
 
-test('registration attempts are throttled even for invalid inputs', () => fixture(async (t) => {
+test('retired registration is still throttled', () => fixture(async (t) => {
   await setSettings(t.db, { registration: 'open' });
   const c = client(t.base);
-  for (let i = 0; i < 10; i++) assert.equal((await c.post('/api/v1/auth/register', {})).status, 400);
-  assert.equal((await c.post('/api/v1/auth/register', {})).status, 429);
+  for (let i = 0; i < 10; i++) assert.equal((await c.post('/api/v1/auth/register', {})).status, 410);
+  const limited = await c.post('/api/v1/auth/register', {});
+  assert.equal(limited.status, 429);
+  assert.equal(limited.body.error.code, 'RATE_LIMITED');
 }));
+
+test('mail config', () => {
+  assert.deepEqual(readConfig({}).mail, { user: '', password: '', fromName: 'mBot2 Maze Ops' });
+  const mail = readConfig({ GMAIL_USER: '  team@gmail.com ', GMAIL_APP_PASSWORD: 'abcd efgh ijkl mnop', MAIL_FROM_NAME: 'ทีม\r\nBcc: x' }).mail;
+  assert.equal(mail.user, 'team@gmail.com');
+  assert.equal(mail.password, 'abcdefghijklmnop');
+  assert.doesNotMatch(mail.fromName, /[\r\n]/);
+  assert.match(mail.fromName, /^ทีม/);
+  assert.equal(readConfig({ MAIL_FROM_NAME: 'x'.repeat(150) }).mail.fromName.length, 100);
+  assert.equal(readConfig({ MAIL_FROM_NAME: '  ' }).mail.fromName, 'mBot2 Maze Ops');
+});
+
+test('/site reports email_signup', async () => {
+  await fixture(async (t) => assert.equal((await client(t.base).get('/api/v1/site')).body.email_signup, true), { mailer: fakeMailer() });
+  await fixture(async (t) => assert.equal((await client(t.base).get('/api/v1/site')).body.email_signup, false), { mailer: null });
+  await fixture(async (t) => assert.equal((await client(t.base).get('/api/v1/site')).body.email_signup, false));
+});
