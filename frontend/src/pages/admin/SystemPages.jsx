@@ -18,7 +18,7 @@ const bytes = (n) => {
   return `${v.toFixed(v < 10 && i ? 1 : 0)} ${units[i]}`;
 };
 const duration = (s) => (s < 3600 ? `${Math.floor(s / 60)} นาที` : s < 86400 ? `${Math.floor(s / 3600)} ชม.` : `${Math.floor(s / 86400)} วัน`);
-const SIM = { idle: 'ไม่มีซิมรันอยู่', building: 'กำลัง build', launching: 'กำลังเปิดซิม', running: 'ซิมกำลังวิ่ง', stopping: 'กำลังหยุด' };
+const SIM = { idle: 'ไม่มีซิมรันอยู่', building: 'กำลัง build', launching: 'กำลังเปิดซิม', running: 'ซิมกำลังวิ่ง', resetting: 'กำลังรีเซ็ต', stopping: 'กำลังหยุด' };
 
 function StatusCard({ name, ok, warn, text }) {
   const tone = ok ? 'go' : warn ? 'warn' : 'red';
@@ -32,11 +32,12 @@ function StatusCard({ name, ok, warn, text }) {
 }
 
 export function SystemStatus() {
-  const [tick, setTick] = useState(0);
-  useEffect(() => { const id = setInterval(() => setTick((t) => t + 1), 30000); return () => clearInterval(id); }, []);
+  // tick = เวลาที่โหลดรอบล่าสุด · เปลี่ยนทุก 30 วินาที ทั้งสั่งโหลดใหม่และใช้คำนวณอายุ backup
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => { const id = setInterval(() => setTick(Date.now()), 30000); return () => clearInterval(id); }, []);
   const s = useAsync((signal) => api('/admin/system', { signal }), tick);
   const d = s.data;
-  const backupAge = d?.backup ? (Date.now() - new Date(d.backup.at).getTime()) / 3600000 : null;
+  const backupAge = d?.backup ? (tick - new Date(d.backup.at).getTime()) / 3600000 : null;
   const diskPct = d?.disk ? d.disk.free_bytes / d.disk.total_bytes : null;
   return (
     <>

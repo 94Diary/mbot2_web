@@ -9,7 +9,7 @@ REST + JSON · prefix `/api/v1` · auth ด้วย session cookie (HttpOnly, S
 
 - รายการ: `GET …?page=1&page_size=10|20|30|50&q=&sort=` → `{ "items": [...], "total": 128, "page": 1, "page_size": 10 }`
 - ผิดพลาด: `{ "error": { "code": "VALIDATION", "message": "อีเมลไม่ถูกต้อง", "fields": { "email": "…" } } }`
-- รหัสที่ใช้: 400 VALIDATION / INVALID_CODE / CODE_EXPIRED / CODE_ATTEMPTS_EXCEEDED / SIGNUP_TOKEN_INVALID · 401 UNAUTHENTICATED / BAD_CREDENTIALS · 403 FORBIDDEN / SUSPENDED / REGISTRATION_CLOSED · 404 · 409 CONFLICT / LAST_OWNER / BUSY / NO_PASSWORD / EMAIL_TAKEN · 410 EMAIL_SIGNUP_REQUIRED · 423 LOCKED · 429 RATE_LIMITED / RESEND_TOO_SOON · 502 EMAIL_SEND_FAILED · 503 EMAIL_NOT_CONFIGURED
+- รหัสที่ใช้: 400 VALIDATION / INVALID_CODE / CODE_EXPIRED / CODE_ATTEMPTS_EXCEEDED / SIGNUP_TOKEN_INVALID · 401 UNAUTHENTICATED / BAD_CREDENTIALS · 403 FORBIDDEN / SUSPENDED / REGISTRATION_CLOSED · 404 · 409 CONFLICT / LAST_OWNER / BUSY / NO_PASSWORD / EMAIL_TAKEN / NOT_RUNNING / NOT_ENDED / SAVING / NOTHING_TO_SAVE · 410 EMAIL_SIGNUP_REQUIRED · 423 LOCKED · 429 RATE_LIMITED / RESEND_TOO_SOON · 502 EMAIL_SEND_FAILED · 503 EMAIL_NOT_CONFIGURED / RESET_UNAVAILABLE
 - ทุก endpoint ที่เปลี่ยนข้อมูลในหลังบ้าน → เขียน audit_log
 
 ## Auth
@@ -540,3 +540,125 @@ request
 - `/welcome`: นอก `PublicLayout` (ข้าง `/login`, `/register`) ต้องล็อกอิน · `RequirePerm` พาผู้ใช้ที่ `needs_display_name === true` มาที่นี่ด้วย `state.from` = path เดิม · บันทึกแล้วไป `safeNextPath(state.from, false)`
 - Google callback ไม่ต้องรู้เรื่อง `/welcome` (redirect ไป `next` ตามเดิม แล้ว guard พามาเอง)
 - `/account`: ฟอร์มชื่อที่แสดง (`PATCH /me`) + ส่วนรหัสผ่านเดิม
+
+## ซิม คอนโซลสด และรีเซ็ตซิม (2026-12-12 รอบ 3)
+
+spec: `docs/superpowers/specs/2026-12-12-sim-reset-design.md` · ส่วนนี้รวม endpoint ซิม/ภารกิจสดที่มีอยู่แล้ว (เดิมอยู่แค่ใน spec เฟส 1) และของใหม่สำหรับปุ่มรีเซ็ต
+
+| method | path | perm | หมายเหตุ |
+|---|---|---|---|
+| GET | /sim/worlds | console.use | `{ items: ["Map1_Walled", …] }` (เดิม) |
+| GET | /sim/state | console.view | sim object (ด้านล่าง) + `lines` 200 บรรทัดล่าสุด |
+| POST | /sim/preview | console.use | `{ count, world, build, headless }` → `{ commands: [string] }` (เดิม) |
+| POST | /sim/build | console.use | → 202 sim object · audit `sim.build` (เดิม) |
+| POST | /sim/start | console.use | `{ count, world, build, headless }` → 202 sim object · audit `sim.start` · **ใหม่:** ตั้ง `sim_session` (+1 ต่อผู้ใช้) และ `attempt = 1` ให้เอง ไม่รับจาก body |
+| POST | /sim/stop?wait=1 | console.stop | → 202 sim object · audit `sim.stop` (เดิม) · ใช้ได้ระหว่าง `resetting` ด้วย |
+| **POST** | **/sim/reset** | **console.stop** (+ ดูเงื่อนไข save) | **ใหม่** · รีเซ็ตหุ่นกลับจุดเริ่มโดยไม่ปิด Gazebo |
+| GET | /mission/current | console.view | mission object (ด้านล่าง) |
+| POST | /mission/save | console.use | `{ map_name?: string\|null }` → 201 `{ id }` · เฉพาะคนเริ่มรอบหรือ `data.view` · 409 `NOT_ENDED` / `SAVING` (เดิม) |
+| POST | /mission/discard | console.use | → 204 · 409 `RUNNING` / `SAVING` (เดิม) |
+
+### sim object (`GET /sim/state`, WS `snapshot.sim`, response ของ `/sim/*`)
+
+```json
+{
+  "state": "running",
+  "steps": { "build": "skip", "gazebo": "done", "bridge": "done", "link": "done" },
+  "world": "Map1_Walled",
+  "robots": 3,
+  "headless": false,
+  "started_at": "2026-12-12T08:00:00.000Z",
+  "error": null,
+  "building_only": false,
+  "last_build_at": null,
+  "sim_session": 4,
+  "attempt": 2,
+  "reset_started_at": null,
+  "reset_available": true
+}
+```
+
+| ฟิลด์ใหม่ | ชนิด | ความหมาย |
+|---|---|---|
+| `state` | เพิ่มค่า `"resetting"` | `idle` · `building` · `launching` · `running` · `resetting` · `stopping` |
+| `sim_session` | int \| null | ทดลองครั้งที่ X · null เมื่อ `idle` หรือ build อย่างเดียว |
+| `attempt` | int \| null | รอบที่ N ของครั้งทดลองนี้ · ระหว่าง `resetting` ยังเป็นรอบที่เพิ่งจบ · +1 เมื่อรีเซ็ตสำเร็จ · null เมื่อ `idle` |
+| `reset_started_at` | ISO 8601 UTC \| null | ตั้งเมื่อเข้า `resetting` · null เมื่อไม่ได้รีเซ็ต |
+| `reset_available` | boolean | true เมื่อ ROS เชื่อมและ `/maze_sim/reset` มีโหนดให้บริการ · false = ปุ่มรีเซ็ต disabled |
+| `error` | เพิ่มรหัส `RESET_FAILED` | `{ code: "RESET_FAILED", message }` ขณะ `state === "running"` · หายเมื่อรีเซ็ตสำเร็จหรือ start ใหม่ |
+
+### mission object (`GET /mission/current`, WS `snapshot.mission`)
+
+ของเดิม (`phase`, `world`, `robot_count`, `started_at`, `ended_at`, `started_by`, `result`, `goal_at`, `analysis`) + 2 ฟิลด์ใหม่:
+
+```json
+{ "phase": "recording", "world": "Map1_Walled", "robot_count": 3, "started_at": "2026-12-12T08:03:10.000Z",
+  "ended_at": null, "started_by": "u_123", "result": "stop", "goal_at": {}, "analysis": { "…": "…" },
+  "sim_session": 4, "attempt": 2 }
+```
+`sim_session`, `attempt` = null เมื่อ `phase === "idle"`
+
+### POST /sim/reset
+
+request:
+```json
+{ "save": true, "map_name": "ทางลัดรอบสอง" }
+```
+| ฟิลด์ | ชนิด | กฎ |
+|---|---|---|
+| `save` | boolean | บังคับ · true = บันทึกรอบปัจจุบัน (flow เดียวกับ `/mission/save`) แล้วรีเซ็ต · false = ทิ้งผลแล้วรีเซ็ต |
+| `map_name` | string \| null | ไม่บังคับ · ตรวจเมื่อ `save: true` เท่านั้น · 1–60 ตัวหลัง trim · ว่าง/null = ไม่ตั้งชื่อ |
+
+response 202 (sim object + 1 ฟิลด์):
+```json
+{
+  "state": "resetting",
+  "steps": { "build": "skip", "gazebo": "done", "bridge": "done", "link": "done" },
+  "world": "Map1_Walled", "robots": 3, "headless": false,
+  "started_at": "2026-12-12T08:00:00.000Z", "error": null,
+  "building_only": false, "last_build_at": null,
+  "sim_session": 4, "attempt": 1, "reset_started_at": "2026-12-12T08:03:05.120Z", "reset_available": true,
+  "saved_mission_id": 57
+}
+```
+- `saved_mission_id`: id ภารกิจที่เพิ่งบันทึก หรือ null เมื่อ `save: false`
+- ถ้าซิมถูกหยุดระหว่างบันทึก: ยังตอบ 202 พร้อม `saved_mission_id` แต่ `state` เป็น `stopping`/`idle` และไม่เรียก ROS
+- ผลรีเซ็ตจริงมาทาง WS/`GET /sim/state`:
+  - สำเร็จ = `state: "running"` และ `attempt` +1
+  - ล้มเหลว = `state: "running"` + `error.code: "RESET_FAILED"` และ `attempt` เท่าเดิม
+  - backend รอ response จากหุ่นไม่เกิน 10 วินาที และรอ team state รอบใหม่อีกไม่เกิน 10 วินาที
+
+errors:
+| status | code | เมื่อ |
+|---|---|---|
+| 400 | VALIDATION | body ไม่ใช่ object · `save` ไม่ใช่ boolean (`fields.save`) · `map_name` ผิด (`fields.map_name`) |
+| 401 | UNAUTHENTICATED | ไม่ได้ล็อกอิน |
+| 403 | FORBIDDEN | ไม่มี `console.stop` · `save: true` แต่ไม่มี `console.use` · `save: true` กับรอบของคนอื่นโดยไม่มี `data.view` |
+| 409 | NOT_RUNNING | `state` ไม่ใช่ `running` (เช่น `idle`, `launching`, `stopping`) |
+| 409 | BUSY | กำลัง `resetting` อยู่แล้ว |
+| 409 | SAVING | กำลังบันทึกภารกิจอยู่ |
+| 409 | NOTHING_TO_SAVE | `save: true` แต่ไม่มีรอบให้บันทึก (`mission.phase === "idle"` เช่น หลังรีเซ็ตล้ม) |
+| 503 | RESET_UNAVAILABLE | ROS ไม่เชื่อม · ไม่มีโหนดให้บริการ `/maze_sim/reset` · team state ไม่มี `run_id` |
+| 503 | MAINTENANCE | โหมดปิดปรับปรุง (เดิม) |
+
+- 503 `RESET_UNAVAILABLE` และ 4xx ทั้งหมด: ไม่มีอะไรเปลี่ยน (sim, recorder, store, audit)
+- บันทึกล้ม (5xx): ซิมกลับ `running` · `mission.phase` ค้าง `ended` (บันทึกหรือทิ้งด้วยปุ่มเดิมได้) · ไม่เขียน audit `sim.reset`
+- audit `sim.reset` · targetType `sim` · targetId = world · after `{ save, sim_session, attempt_ended, saved_mission_id }` · ถ้าบันทึกมี `mission.save` อีกแถว
+- ไม่มี pagination (ไม่ใช่รายการ)
+
+### WebSocket `/ws/telemetry`
+
+ไม่มีชนิดข้อความใหม่ (`hello`, `log`, `simlog`, `snapshot` เดิม) · `snapshot.sim` และ `snapshot.mission` มีฟิลด์ใหม่ตามด้านบน
+- เข้า `resetting`: backend ล้าง log/แผนที่/เส้นทางของรอบเดิม → `snapshot.map` ว่าง · หน้าเว็บล้าง log ของตัวเองเมื่อเห็น `running → resetting`
+
+### GET /missions และ GET /missions/:id (เพิ่มฟิลด์)
+
+- `GET /missions` แต่ละ item เพิ่ม `"sim_session": 4, "attempt": 2` (null สำหรับภารกิจก่อนฟีเจอร์นี้) · pagination เดิม
+- `GET /missions/:id` → `env` อาจมี `sim_session`, `attempt` และ `end_reason` เป็น `"stopped"` · `"crashed"` · `"reset"`
+
+### ROS ที่ backend แตะ (ฝั่งหุ่นดู `robot-code-changes.md` ส่วน "รีเซ็ตซิม")
+
+| ชื่อ | ชนิด | backend ทำอะไร |
+|---|---|---|
+| `/maze_sim/reset` | `std_srvs/srv/Trigger` | เรียกด้วย request `{}` · อ่าน `success` (bool), `message` (string ตัดที่ 200 ตัว) |
+| `/maze_team/state` | `std_msgs/msg/String` JSON | subscribe เดิม · ใช้ `run_id` (string) ตัดสินว่ารีเซ็ตเสร็จ |

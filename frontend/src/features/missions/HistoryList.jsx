@@ -1,16 +1,13 @@
 import { Link } from 'react-router-dom';
-import { RESULT, dayKey, fmtDay, fmtDuration, fmtTime } from '../../lib/format.js';
+import { RESULT, dayKey, fmtDay, fmtDuration, fmtTime, trialLabel } from '../../lib/format.js';
 import { Icon, Pill } from '../../ui/index.js';
 
 /** Long list grouped by day (pages-and-flows.md › ประวัติของฉัน). */
 export function HistoryList({ items, showOwner = false, linkTo = (m) => `/console/missions/${m.id}` }) {
-  let lastDay = null;
   return (
     <div className="hlist">
-      {items.map((m) => {
-        const day = dayKey(m.started_at);
-        const header = day !== lastDay ? <div className="hday">{fmtDay(m.started_at)}</div> : null;
-        lastDay = day;
+      {items.map((m, i) => {
+        const header = i === 0 || dayKey(m.started_at) !== dayKey(items[i - 1].started_at) ? <div className="hday">{fmtDay(m.started_at)}</div> : null;
         const result = RESULT[m.result];
         return (
           <div key={m.id} style={{ display: 'contents' }}>
@@ -24,7 +21,7 @@ export function HistoryList({ items, showOwner = false, linkTo = (m) => `/consol
                 </span>
                 <span className="muted" style={{ fontSize: 13.5 }}>
                   {fmtTime(m.started_at).slice(0, 5)} น. · ใช้เวลา {fmtDuration(m.duration_s)} · <span className="M" style={{ fontSize: 12.5 }}>{m.world}</span>
-                  {' '}· ทางแยก {m.junction_count} · ทางตัน {m.dead_end_count}{showOwner ? ` · โดย ${m.user_name}` : ''}
+                  {' '}· ทางแยก {m.junction_count} · ทางตัน {m.dead_end_count}{trialLabel(m.sim_session, m.attempt) ? ` · ${trialLabel(m.sim_session, m.attempt)}` : ''}{showOwner ? ` · โดย ${m.user_name}` : ''}
                 </span>
               </span>
               <span className="row hbots" style={{ gap: 4 }}>

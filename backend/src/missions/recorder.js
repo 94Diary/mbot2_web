@@ -26,7 +26,7 @@ export class MissionRecorder {
     this.endReason = null;
   }
 
-  /** meta: { world, robotCount, headless, startedBy, env } */
+  /** meta: { world, robotCount, headless, startedBy, simSession, attempt, env } */
   begin(meta) {
     this.discard();
     this.phase = 'recording';
@@ -76,6 +76,8 @@ export class MissionRecorder {
       started_at: this.startedMs ? new Date(this.startedMs).toISOString() : null,
       ended_at: this.endedMs ? new Date(this.endedMs).toISOString() : null,
       started_by: this.meta?.startedBy ?? null,
+      sim_session: this.meta?.simSession ?? null,
+      attempt: this.meta?.attempt ?? null,
       result: this.phase === 'idle' ? null : this.result(),
       goal_at: { ...this.goalAt },
       analysis: this.phase === 'idle' ? null : this.analytics.snapshot(),
@@ -100,7 +102,13 @@ export class MissionRecorder {
       duration_s: Math.round(((this.endedMs ?? this.now()) - this.startedMs) / 1000),
       junction_count: map.junctions.length,
       dead_end_count: map.dead_ends.length,
-      env: { ...(this.meta.env ?? {}), headless: this.meta.headless ?? null, end_reason: this.endReason },
+      env: {
+        ...(this.meta.env ?? {}),
+        headless: this.meta.headless ?? null,
+        sim_session: this.meta.simSession ?? null,
+        attempt: this.meta.attempt ?? null,
+        end_reason: this.endReason,
+      },
       map,
       log: this.log,
       robots: [...names].sort().map((ns) => ({

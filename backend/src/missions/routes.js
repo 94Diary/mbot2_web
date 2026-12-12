@@ -5,7 +5,7 @@ import { auditFor } from '../db/audit.js';
 import { readPage } from '../db/index.js';
 import { badRequest, conflict, forbidden, isNonEmptyString, notFound } from '../http.js';
 import {
-  RESULTS, deleteMission, getMission, listMissions, missionWorlds, renameMission, robotPrefs, saveMission, saveRobotPrefs,
+  RESULTS, deleteMission, getMission, listMissions, missionWorlds, renameMission, robotPrefs, saveRobotPrefs,
 } from './repo.js';
 
 import { compareRoutes } from './analyticsRepo.js';
@@ -45,37 +45,26 @@ function validatePrefs(body) {
   return out;
 }
 
-export function createMissionRouter({ db, recorder }) {
+export function createMissionRouter({ db, recorder, saver }) {
   const router = Router();
-  let saving = false;
 
   router.get('/mission/current', requirePerm('console.view'), (_req, res) => res.json(recorder.status()));
 
   router.post('/mission/save', requirePerm('console.use'), async (req, res) => {
-    if (saving) throw conflict('SAVING', 'กำลังบันทึกภารกิจ');
+    // Same order as before: SAVING, NOT_ENDED and ownership are checked before map_name.
+    if (saver.isSaving()) throw conflict('SAVING', 'กำลังบันทึกภารกิจ');
     if (recorder.phase !== 'ended') throw conflict('NOT_ENDED', 'จบภารกิจก่อนจึงจะบันทึกได้');
-    if (recorder.meta.startedBy !== req.user.id && !can(req.user, 'data.view')) {
-      throw forbidden('บันทึกได้เฉพาะคนที่เริ่มภารกิจนี้');
-    }
+    saver.assertCanSave(req.user);
     const mapName = req.body?.map_name;
     if (mapName !== undefined && mapName !== null && !isNonEmptyString(mapName, 60)) {
       throw badRequest('ชื่อแผนที่ยาวได้ไม่เกิน 60 ตัว', { map_name: 'ยาวไม่เกิน 60 ตัว' });
     }
-    const meta = recorder.meta;
-    saving = true;
-    try {
-      const id = await saveMission(db, meta.startedBy, recorder.summary(), { mapName: mapName?.trim() || null });
-      // A new run may have begun while the previous mission was being stored.
-      if (recorder.meta === meta) recorder.discard();
-      await auditFor(db, req)({ action: 'mission.save', targetType: 'mission', targetId: id, summary: `บันทึกภารกิจ #${id}` });
-      res.status(201).json({ id });
-    } finally {
-      saving = false;
-    }
+    const id = await saver.save(req, { mapName: mapName?.trim() || null });
+    res.status(201).json({ id });
   });
 
   router.post('/mission/discard', requirePerm('console.use'), (_req, res) => {
-    if (saving) throw conflict('SAVING', 'กำลังบันทึกภารกิจ');
+    if (saver.isSaving()) throw conflict('SAVING', 'กำลังบันทึกภารกิจ');
     if (recorder.phase === 'recording') throw conflict('RUNNING', 'ภารกิจยังวิ่งอยู่ กดจบภารกิจก่อน');
     recorder.discard();
     res.status(204).end();

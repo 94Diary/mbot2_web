@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmtDuration, fmtDateTime } from './format.js';
+import { fmtDuration, fmtDateTime, trialLabel, END_REASON } from './format.js';
 
 describe('fmtDuration', () => {
   it('formats seconds as mm:ss', () => {
@@ -22,4 +22,14 @@ describe('fmtDateTime', () => {
   it('shows a dash when there is no timestamp', () => {
     expect(fmtDateTime(null)).toBe('—');
   });
+});
+
+describe('trialLabel', () => {
+  it('shows trial and attempt', () => expect(trialLabel(3, 2)).toBe('ทดลองครั้งที่ 3 · รอบที่ 2'));
+  it('omits attempt when null', () => expect(trialLabel(3, null)).toBe('ทดลองครั้งที่ 3'));
+  it('returns null without a trial', () => {
+    expect(trialLabel(null, 2)).toBeNull();
+    expect(trialLabel(undefined, undefined)).toBeNull();
+  });
+  it('names the reset end reason', () => expect(END_REASON.reset).toBe('กดรีเซ็ต'));
 });

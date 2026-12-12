@@ -25,6 +25,7 @@ export class TelemetryStore extends EventEmitter {
     this.rosError = null;
     this.readTopics = null;
     this.paths = new RobotPaths();
+    this.ignoreRunId = null;
   }
 
   setRosStatus(running, error = null) {
@@ -53,6 +54,9 @@ export class TelemetryStore extends EventEmitter {
 
     const receivedAt = new Date().toISOString();
     if (topic === '/maze_team/state' && !data.parse_error) {
+      // While a sim reset is pending only a state of a different, real run_id counts.
+      if (this.ignoreRunId !== null
+        && (typeof data.run_id !== 'string' || data.run_id === '' || data.run_id === this.ignoreRunId)) return;
       this.teamData = copy(data);
       this.paths.update(data);
       this.teamReceivedAt = receivedAt;
@@ -94,6 +98,16 @@ export class TelemetryStore extends EventEmitter {
     this.eventItems = [];
     this.logItems = [];
     this.paths = new RobotPaths();
+    this.ignoreRunId = null;
+  }
+
+  beginReset(oldRunId) {
+    this.resetRun();
+    this.ignoreRunId = oldRunId;
+  }
+
+  endReset() {
+    this.ignoreRunId = null;
   }
 
   health() {

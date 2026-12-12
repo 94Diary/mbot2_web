@@ -4,7 +4,7 @@ import { LogList } from '../../features/console/LogList.jsx';
 import { MapLegend, MazeMap } from '../../features/console/MazeMap.jsx';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../lib/auth.jsx';
-import { RESULT, fmtDateTime, fmtDuration } from '../../lib/format.js';
+import { END_REASON, RESULT, fmtDateTime, fmtDuration, trialLabel } from '../../lib/format.js';
 import { useToast } from '../../lib/toast.jsx';
 import { useAsync } from '../../lib/useAsync.js';
 import {
@@ -68,7 +68,7 @@ export function MissionDetail() {
         <div className="sp col" style={{ gap: 6 }}>
           <span className="k">ภารกิจ · ซิม · <span className="M">{m.world}</span>{!mine ? ` · ของ ${m.user_name}` : ''}</span>
           <div className="row wrapr"><h1>#{m.id}</h1><Pill tone={result.tone}>{result.label}</Pill>{m.map_name ? <Pill tone="blue">{m.map_name}</Pill> : null}</div>
-          <span className="muted">{fmtDateTime(m.started_at)} · ใช้เวลา {fmtDuration(m.duration_s)}</span>
+          <span className="muted">{fmtDateTime(m.started_at)} · ใช้เวลา {fmtDuration(m.duration_s)}{trialLabel(m.env.sim_session, m.env.attempt) ? ` · ${trialLabel(m.env.sim_session, m.env.attempt)}` : ''}</span>
         </div>
         <div className="row wrapr">
           {mine ? <Button icon="edit" onClick={() => { setName(m.map_name ?? ''); setDialog('rename'); }}>ตั้งชื่อแผนที่</Button> : null}
@@ -108,7 +108,7 @@ export function MissionDetail() {
               <KeyValue label="commit โค้ดหุ่น"><span className="M">{m.env.code_commit ?? '—'}</span></KeyValue>
               <KeyValue label="branch"><span className="M">{m.env.code_branch ?? '—'}</span></KeyValue>
               <KeyValue label="Gazebo">{m.env.headless ? 'headless' : 'มีหน้าต่าง'}</KeyValue>
-              <KeyValue label="จบเพราะ">{m.env.end_reason === 'crashed' ? 'ซิมหยุดเอง' : 'กดจบภารกิจ'}</KeyValue>
+              <KeyValue label="จบเพราะ">{END_REASON[m.env.end_reason] ?? END_REASON.stopped}</KeyValue>
             </section>
           </div>
         </>

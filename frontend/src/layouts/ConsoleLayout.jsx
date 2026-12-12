@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
-import { SIM_ACTIVE, TelemetryProvider, useTelemetry } from '../lib/telemetry.jsx';
+import { TelemetryProvider } from '../lib/TelemetryProvider.jsx';
+import { SIM_ACTIVE, useTelemetry } from '../lib/telemetry.jsx';
 import { useToast } from '../lib/toast.jsx';
 import { fmtTime } from '../lib/format.js';
 import { Banner, ConfirmModal, Icon, Pill } from '../ui/index.js';
@@ -19,6 +20,7 @@ function LinkStatus() {
   if (connection !== 'connected') return <Pill tone="red"><span className="dot" />เว็บหลุดจาก backend</Pill>;
   if (!health?.ros_node_running) return <Pill tone="warn"><span className="dot" />ROS 2 ยังไม่เชื่อม</Pill>;
   if (sim.state === 'running') return <Pill tone="go"><span className="dot led" />หุ่นออนไลน์ {sim.robots} ตัว</Pill>;
+  if (sim.state === 'resetting') return <Pill tone="orange"><span className="spin">↻</span>กำลังรีเซ็ต</Pill>;
   if (SIM_ACTIVE.has(sim.state)) return <Pill tone="orange"><span className="spin">↻</span>กำลังเตรียมซิม</Pill>;
   return <Pill tone="gray"><span className="dot" />ไม่มีซิมรันอยู่</Pill>;
 }

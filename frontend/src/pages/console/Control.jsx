@@ -1,19 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogList } from '../../features/console/LogList.jsx';
 import { MapLegend, MazeMap } from '../../features/console/MazeMap.jsx';
+import { ResetDialog } from '../../features/console/ResetDialog.jsx';
 import { RobotPicker } from '../../features/console/RobotPicker.jsx';
 import { robotNames } from '../../features/console/robotState.js';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../lib/auth.jsx';
-import { RESULT, fmtDuration } from '../../lib/format.js';
+import { RESULT, fmtDuration, trialLabel } from '../../lib/format.js';
 import { useRobots } from '../../lib/robots.jsx';
 import { SIM_ACTIVE, useTelemetry } from '../../lib/telemetry.jsx';
 import { useToast } from '../../lib/toast.jsx';
 import { Button, ConfirmModal, Gate, Modal, Notice, Pill, TextInput } from '../../ui/index.js';
 
 function useNow(active) {
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return undefined;
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -30,10 +31,30 @@ function MissionHeader({ sim, mission }) {
   const [mapName, setMapName] = useState('');
   const [busy, setBusy] = useState(false);
   const running = sim.state === 'running';
+  const resetting = sim.state === 'resetting';
   const ended = mission.phase === 'ended';
   const now = useNow(running || SIM_ACTIVE.has(sim.state));
   const since = mission.started_at ?? sim.started_at;
   const elapsed = since ? ((ended && mission.ended_at ? new Date(mission.ended_at).getTime() : now) - new Date(since).getTime()) / 1000 : 0;
+
+  // รีเซ็ตเสร็จ: resetting → running และ attempt เพิ่ม
+  const prev = useRef({ state: sim.state, attempt: sim.attempt });
+  useEffect(() => {
+    if (prev.current.state === 'resetting' && sim.state === 'running' && sim.attempt > (prev.current.attempt ?? 0)) {
+      toast(`รีเซ็ตเสร็จ · เริ่มรอบที่ ${sim.attempt}`);
+    }
+    prev.current = { state: sim.state, attempt: sim.attempt };
+  }, [sim.state, sim.attempt, toast]);
+
+  const doReset = async (body) => {
+    const out = await act(() => api('/sim/reset', { method: 'POST', body }), null);
+    if (!out) return;
+    toast(out.saved_mission_id != null
+      ? `บันทึกรอบที่ ${out.attempt} เป็นภารกิจ #${out.saved_mission_id} แล้ว · กำลังรีเซ็ต`
+      : 'กำลังรีเซ็ต หุ่นจะกลับจุดเริ่ม');
+  };
+  const resetOff = !running || !sim.reset_available;
+  const trial = trialLabel(sim.sim_session, sim.attempt);
 
   const act = async (fn, okText) => {
     setBusy(true);
@@ -51,6 +72,7 @@ function MissionHeader({ sim, mission }) {
   };
   const status = ended
     ? <Pill tone={RESULT[mission.result]?.tone ?? 'gray'}>จบแล้ว · {RESULT[mission.result]?.label}</Pill>
+    : resetting ? <Pill tone="blue"><span className="spin">↻</span>กำลังรีเซ็ต</Pill>
     : running ? <Pill tone="orange"><span className="dot led" />กำลังวิ่ง</Pill>
       : sim.state === 'stopping' ? <Pill tone="warn"><span className="spin">↻</span>กำลังหยุด</Pill>
         : <Pill tone="blue"><span className="spin">↻</span>กำลังเตรียมซิม</Pill>;
@@ -58,15 +80,18 @@ function MissionHeader({ sim, mission }) {
   return (
     <section className="card mission-head">
       <div className="col" style={{ gap: 4 }}>
-        <span className="k">ภารกิจปัจจุบัน · ซิม · <span className="M">{mission.world ?? sim.world}</span></span>
+        <span className="k">ภารกิจปัจจุบัน · ซิม · <span className="M">{mission.world ?? sim.world}</span>{trial ? ` · ${trial}` : ''}</span>
         <div className="row wrapr" style={{ gap: 10 }}>
           <h1 style={{ fontSize: 26 }}>ภารกิจใหม่</h1>
           {status}
-          <span className="clock">{fmtDuration(elapsed)}</span>
+          {resetting ? null : <span className="clock">{fmtDuration(elapsed)}</span>}
         </div>
       </div>
       <span className="sp" />
       <div className="row wrapr">
+        {!ended && can('console.stop') && (running || resetting) ? (
+          <Button icon="refresh" disabled={resetOff} onClick={() => setDialog('reset')}>รีเซ็ต</Button>
+        ) : null}
         {!ended ? (
           <Button variant="danger" icon="stop" disabled={!SIM_ACTIVE.has(sim.state) || sim.state === 'stopping'} onClick={() => setDialog('end')}>จบภารกิจ</Button>
         ) : (
@@ -76,6 +101,13 @@ function MissionHeader({ sim, mission }) {
           </>
         )}
       </div>
+      {!ended && running && !sim.reset_available && can('console.stop') ? (
+        <p className="muted small" style={{ flexBasis: '100%' }}>รีเซ็ตยังใช้ไม่ได้: โค้ดหุ่นยังไม่มีบริการรีเซ็ต</p>
+      ) : null}
+      {dialog === 'reset' ? (
+        <ResetDialog attempt={sim.attempt} canSave={can('console.use') && mission.phase !== 'idle'} busy={busy}
+          onCancel={() => setDialog(null)} onReset={doReset} />
+      ) : null}
       {dialog === 'end' ? (
         <ConfirmModal title="จบภารกิจนี้?" danger confirmLabel="จบภารกิจ" busy={busy} onClose={() => setDialog(null)}
           onConfirm={() => act(() => api('/sim/stop', { method: 'POST' }), 'กำลังปิดซิม · เลือกบันทึกหรือทิ้งผลได้เลย')}>
@@ -137,6 +169,10 @@ export function Control() {
     <main className="wrap page">
       {!can('console.use') ? <Notice tone="blue">บัญชีนี้ดูและสั่งหยุดได้ แต่บันทึกภารกิจขึ้นเว็บไม่ได้</Notice> : null}
       <MissionHeader sim={sim} mission={mission} />
+      {sim.state === 'running' && sim.error?.code === 'RESET_FAILED' ? (
+        <Notice tone="red">รีเซ็ตไม่สำเร็จ: {sim.error.message} · กดรีเซ็ตอีกครั้ง หรือจบภารกิจแล้วรันใหม่</Notice>
+      ) : null}
+      {sim.state === 'resetting' ? <Notice tone="blue">กำลังพาหุ่นกลับจุดเริ่ม…</Notice> : null}
       <div className="col" style={{ gap: 8 }}>
         <div className="k">เลือกหุ่นที่จะดู · กดการ์ดเพื่อสลับทั้งแผนที่และ log</div>
         <RobotPicker robots={robots} value={focus} onChange={setFocus} counts={counts} />

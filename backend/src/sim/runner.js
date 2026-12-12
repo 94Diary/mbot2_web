@@ -36,6 +36,8 @@ export class SimRunner extends EventEmitter {
     this.wasRunning = false;
     this.options = null;
     this.startedAt = null;
+    this.attempt = null;
+    this.resetStartedAt = null;
     this.steps = Object.fromEntries(STEP_NAMES.map((name) => [name, 'wait']));
   }
 
@@ -47,6 +49,9 @@ export class SimRunner extends EventEmitter {
       robots: this.options?.count ?? 0,
       headless: this.options?.headless ?? null,
       started_at: this.startedAt,
+      sim_session: this.options?.simSession ?? null,
+      attempt: this.attempt ?? null,
+      reset_started_at: this.resetStartedAt,
       error: this.error ?? null,
       building_only: Boolean(this.options?.buildOnly),
       last_build_at: this.lastBuildAt ?? null,
@@ -121,6 +126,7 @@ export class SimRunner extends EventEmitter {
     this.error = null;
     this.lines = [];
     this.options = { ...options };
+    this.attempt = 1;
     this.startedAt = new Date().toISOString();
     if (options.build) this.runBuild();
     else {
@@ -191,6 +197,38 @@ export class SimRunner extends EventEmitter {
     this.wasRunning = true;
     this.setStatus('running');
     this.emit('running', this.state());
+  }
+
+  /** running → resetting; the robot-side reset is driven by ConsoleService. */
+  enterResetting() {
+    if (this.status === 'resetting') throw conflict('BUSY', 'กำลังรีเซ็ตอยู่');
+    if (this.status !== 'running') throw conflict('NOT_RUNNING', 'ซิมยังไม่พร้อม รอให้หุ่นวิ่งก่อน');
+    this.resetStartedAt = new Date().toISOString();
+    this.setStatus('resetting');
+  }
+
+  /** The robots are back at the start: next attempt begins. */
+  finishReset() {
+    if (this.status !== 'resetting') return false;
+    this.attempt += 1;
+    if (this.error?.code === 'RESET_FAILED') this.error = null;
+    this.resetStartedAt = null;
+    this.setStatus('running');
+    this.emit('running', this.state());
+    return true;
+  }
+
+  /** Back to running without touching the attempt (e.g. the save before the reset failed). */
+  cancelReset() {
+    if (this.status !== 'resetting') return;
+    this.resetStartedAt = null;
+    this.setStatus('running');
+  }
+
+  failReset(message) {
+    if (this.status !== 'resetting') return;
+    this.error = { code: 'RESET_FAILED', message };
+    this.cancelReset();
   }
 
   fail(code, message, extra = {}) {

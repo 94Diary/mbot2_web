@@ -5,7 +5,7 @@ import { RESULT, fmtRelative } from '../../lib/format.js';
 import { useAsync } from '../../lib/useAsync.js';
 import { ErrorNotice, Icon, Notice, Pill, Segmented, Skeleton, Stat } from '../../ui/index.js';
 
-const SIM_TEXT = { idle: ['ไม่มีซิมรันอยู่', 'gray'], building: ['กำลัง build', 'orange'], launching: ['กำลังเปิดซิม', 'orange'], running: ['ซิมกำลังวิ่ง', 'go'], stopping: ['กำลังหยุด', 'warn'] };
+const SIM_TEXT = { idle: ['ไม่มีซิมรันอยู่', 'gray'], building: ['กำลัง build', 'orange'], launching: ['กำลังเปิดซิม', 'orange'], running: ['ซิมกำลังวิ่ง', 'go'], resetting: ['กำลังรีเซ็ต', 'orange'], stopping: ['กำลังหยุด', 'warn'] };
 
 function Chart({ days }) {
   const max = Math.max(1, ...days.map((d) => d.missions));

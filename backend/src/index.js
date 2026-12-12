@@ -51,7 +51,7 @@ const app = createApp({
 app.server.listen(config.port, config.host, () => {
   console.log(`mBot2 Maze Ops backend: http://${config.host}:${config.port} · ros2_ws: ${config.wsPath}`);
 });
-const stopRos = await startRosBridge(app.store, config.robotNames);
+const stopRos = await startRosBridge(app.store, config.robotNames, { simReset: app.simReset });
 
 let stopping = false;
 async function stop() {

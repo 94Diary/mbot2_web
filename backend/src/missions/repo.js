@@ -42,6 +42,15 @@ export async function saveMission(db, userId, summary, { mapName = null } = {}) 
   });
 }
 
+/** Newest sim_session this user has stored (deleted rows included), 0 when none. */
+export async function lastSimSession(db, userId) {
+  const row = await db.prepare('SELECT env FROM missions WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(userId);
+  if (!row) return 0;
+  let env;
+  try { env = JSON.parse(row.env); } catch { return 0; }
+  return Number.isInteger(env?.sim_session) ? env.sim_session : 0;
+}
+
 const THUMB_POINTS = 40;
 
 /** สรุปสำหรับการ์ดประวัติ: จำนวน log ตามระดับ เหตุการณ์สำคัญ และเส้นทางย่อสำหรับแผนที่เล็ก */
@@ -82,10 +91,15 @@ export async function listMissions(db, filter, pager) {
   const items = (await db.prepare(`SELECT ${LIST_COLUMNS} ${from} ${where} ORDER BY m.started_at ${order}, m.id ${order}
     LIMIT ? OFFSET ?`).all(...params, pager.pageSize, pager.offset));
   const robots = db.prepare('SELECT robot_ns, display_name, color, reached_goal_at FROM mission_robots WHERE mission_id = ?');
-  const extra = db.prepare('SELECT log, map FROM missions WHERE id = ?');
+  const extra = db.prepare('SELECT log, map, env FROM missions WHERE id = ?');
   return pageResult(await Promise.all(items.map(async (m) => {
     const row = (await extra.get(m.id));
-    return { ...m, robots: (await robots.all(m.id)), ...cardSummary(JSON.parse(row.log), JSON.parse(row.map)) };
+    const env = JSON.parse(row.env);
+    const int = (v) => (Number.isInteger(v) ? v : null);
+    return {
+      ...m, sim_session: int(env?.sim_session), attempt: int(env?.attempt),
+      robots: (await robots.all(m.id)), ...cardSummary(JSON.parse(row.log), JSON.parse(row.map)),
+    };
   })), total, pager);
 }
 

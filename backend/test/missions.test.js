@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { after, before, test } from 'node:test';
+import { openDb } from '../src/db/index.js';
 import { buildMap } from '../src/missions/mapModel.js';
 import { MissionRecorder } from '../src/missions/recorder.js';
+import { deleteMission, lastSimSession, listMissions, saveMission } from '../src/missions/repo.js';
 import { SimRunner } from '../src/sim/runner.js';
 import { loggedIn, makeUser, startTestApp } from './helpers.js';
 
@@ -177,4 +179,51 @@ test('robot prefs validate name and colour', async () => {
   assert.deepEqual((await a.get('/api/v1/me/robot-prefs')).body, { mbot1: { display_name: 'ส้ม', color: '#FF6B1A' } });
   assert.equal((await a.put('/api/v1/me/robot-prefs', { mbot1: { display_name: 'x', color: 'red' } })).status, 400);
   assert.equal((await a.put('/api/v1/me/robot-prefs', { '../x': { display_name: 'x', color: '#000000' } })).status, 400);
+});
+
+function endedSummary(simSession, attempt, reason = 'reset') {
+  const rec = new MissionRecorder();
+  rec.begin({ world: 'w', robotCount: 1, simSession, attempt, env: {} });
+  rec.end(reason);
+  return rec;
+}
+
+test('recorder carries sim_session and attempt into status and env', () => {
+  const rec = new MissionRecorder();
+  rec.begin({ world: 'W', robotCount: 1, simSession: 2, attempt: 3, env: {} });
+  assert.equal(rec.status().sim_session, 2);
+  assert.equal(rec.status().attempt, 3);
+  rec.end('reset');
+  const { env } = rec.summary();
+  assert.equal(env.sim_session, 2);
+  assert.equal(env.attempt, 3);
+  assert.equal(env.end_reason, 'reset');
+  rec.discard();
+  assert.equal(rec.status().sim_session, null);
+  assert.equal(rec.status().attempt, null);
+});
+
+test('lastSimSession reads the newest row of the user, deleted rows included', async () => {
+  const db = openDb();
+  const u1 = await makeUser(db, 'u1');
+  const u2 = await makeUser(db, 'u2');
+  assert.equal(await lastSimSession(db, u1.id), 0);
+  const id = await saveMission(db, u1.id, endedSummary(5, 1).summary());
+  await deleteMission(db, id);
+  assert.equal(await lastSimSession(db, u1.id), 5);
+  assert.equal(await lastSimSession(db, u2.id), 0);
+  await saveMission(db, u2.id, endedSummary(9, 1).summary());
+  assert.equal(await lastSimSession(db, u1.id), 5);
+});
+
+test('history items expose sim_session and attempt, null for old missions', async () => {
+  const db = openDb();
+  const u = await makeUser(db, 'hist');
+  const old = endedSummary(null, null, 'stopped').summary();
+  delete old.env.sim_session;
+  delete old.env.attempt;
+  await saveMission(db, u.id, old);
+  await saveMission(db, u.id, endedSummary(4, 2).summary());
+  const { items } = await listMissions(db, { userId: u.id, sort: 'old' }, { page: 1, pageSize: 10, offset: 0 });
+  assert.deepEqual(items.map((m) => [m.sim_session, m.attempt]), [[null, null], [4, 2]]);
 });

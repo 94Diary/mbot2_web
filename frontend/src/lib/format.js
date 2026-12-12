@@ -47,3 +47,11 @@ export const LOG_LEVEL = {
   warn: { label: 'เตือน', tone: 'warn' },
   err: { label: 'ผิดพลาด', tone: 'red' },
 };
+
+export const END_REASON = { stopped: 'กดจบภารกิจ', crashed: 'ซิมหยุดเอง', reset: 'กดรีเซ็ต' };
+
+/** "ทดลองครั้งที่ X · รอบที่ N" · null เมื่อไม่มีเลขครั้งทดลอง (ภารกิจเก่า) */
+export function trialLabel(simSession, attempt) {
+  if (simSession == null) return null;
+  return attempt == null ? `ทดลองครั้งที่ ${simSession}` : `ทดลองครั้งที่ ${simSession} · รอบที่ ${attempt}`;
+}

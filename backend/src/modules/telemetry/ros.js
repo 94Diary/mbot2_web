@@ -1,3 +1,4 @@
+import { RESET_SERVICE, RESET_SERVICE_TYPE, rosResetImpl } from '../../sim/reset.js';
 import { rosoutLogEntry } from './logs.js';
 
 // rclnodejs is loaded only at runtime in Ubuntu after ROS 2 has been sourced.
@@ -35,7 +36,7 @@ export function formatRobotLog(message, robotNames) {
   return `${level} ${robot}: ${message.msg}`;
 }
 
-export async function startRosBridge(store, robotNames = ['mbot1', 'mbot2', 'mbot3', 'mbot4', 'mbot5']) {
+export async function startRosBridge(store, robotNames = ['mbot1', 'mbot2', 'mbot3', 'mbot4', 'mbot5'], { simReset } = {}) {
   let rclnodejs;
   try {
     ({ default: rclnodejs } = await import('rclnodejs'));
@@ -62,6 +63,8 @@ export async function startRosBridge(store, robotNames = ['mbot1', 'mbot2', 'mbo
         console.log(line);
       }
     });
+    // Client only (never a publisher): the one fixed reset service, see sim/reset.js.
+    if (simReset) simReset.attach(rosResetImpl(node.createClient(RESET_SERVICE_TYPE, RESET_SERVICE)));
     node.spin();
     store.setTopicReader(() => node.getTopicNamesAndTypes());
     store.setRosStatus(true);
@@ -69,6 +72,7 @@ export async function startRosBridge(store, robotNames = ['mbot1', 'mbot2', 'mbo
     return () => {
       store.setTopicReader(null);
       store.setRosStatus(false);
+      simReset?.detach();
       rclnodejs.shutdown();
     };
   } catch (error) {

@@ -63,11 +63,28 @@ user_id · robot_ns (`/mbot1`) · display_name · color — ชื่อแล�
 | duration_s | int | |
 | junction_count, dead_end_count | int | |
 | map_name | text? | ตั้งชื่อแล้ว = ใช้เป็นแผนที่อ้างอิง/ตัดทางรอบหน้าได้ |
-| env | jsonb | `{ code_commit, code_branch, agent_version, machine_name, params: { junction_wait, max_speed } }` |
+| env | jsonb (เก็บจริงเป็น TEXT JSON ทั้ง SQLite และ Postgres) | `{ code_commit, code_branch, headless, end_reason, sim_session, attempt, agent_version?, machine_name?, params? }` · ดู "missions.env" ด้านล่าง |
 | files | jsonb | key ของไฟล์ใน storage: `log.ndjson`, `map.json`, `export.zip` |
 | deleted_at | timestamptz? | |
 
 index: (user_id, started_at desc), (result), (world)
+
+### missions.env (รีเซ็ตซิม 2026-12-12 รอบ 3)
+
+spec: `docs/superpowers/specs/2026-12-12-sim-reset-design.md` · **ไม่มีตาราง คอลัมน์ index หรือ migration ใหม่** (ไม่แก้ `schema.sql`, additions ใน `db/index.js` และไม่มี `backend/migrations/postgres/NNN_*.sql` ใหม่)
+
+| คีย์ | ชนิด | ใครเขียน | ความหมาย |
+|---|---|---|---|
+| `code_commit`, `code_branch` | string \| null | `gitInfo()` ตอนเริ่มรอบ | เดิม |
+| `headless` | bool \| null | recorder | เดิม |
+| `end_reason` | `"stopped"` \| `"crashed"` \| `"reset"` | recorder | `reset` = ใหม่ รอบจบเพราะกดรีเซ็ต |
+| `sim_session` | int ≥ 1 | recorder (ค่าจาก ConsoleService) | **ใหม่** ทดลองครั้งที่ X · +1 ต่อผู้ใช้ทุก `POST /sim/start` · ภารกิจเก่าไม่มีคีย์นี้ |
+| `attempt` | int ≥ 1 | recorder (ค่าจาก runner) | **ใหม่** รอบที่ N ในครั้งทดลองนั้น · เริ่ม 1 · +1 ทุกครั้งที่รีเซ็ตสำเร็จ · ภารกิจเก่าไม่มีคีย์นี้ |
+
+- นับทุกรอบรวมที่ไม่บันทึก เลขในประวัติจึงข้ามได้
+- เลข `sim_session` ถัดไป = `max(ตัวนับในหน่วยความจำของผู้ใช้, env.sim_session ของแถวล่าสุดของผู้ใช้ตาม id รวมแถวที่ soft delete แล้ว) + 1` · อ่านด้วย `SELECT env FROM missions WHERE user_id = ? ORDER BY id DESC LIMIT 1` แล้ว parse ใน JS (ไม่ใช้ JSON SQL เพื่อให้ใช้ได้ทั้งสองฐาน)
+- คู่ `(user_id, env.sim_session)` ใช้จัดกลุ่มรอบของครั้งทดลองเดียวกัน (dashboard "จำนวนรอบก่อนสำเร็จ" รอบหน้า)
+- ใครอ่าน: `GET /missions` (ส่ง `sim_session`, `attempt` ต่อ item, null ถ้าไม่มี), `GET /missions/:id` (`env` ทั้งก้อน)
 
 ## mission_robots
 mission_id · robot_ns · display_name · color · reached_goal_at? · distance_m · battery_end

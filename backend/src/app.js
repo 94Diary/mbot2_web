@@ -16,9 +16,11 @@ import { errorHandler, sendError } from './http.js';
 import { maintenanceGate } from './middleware/maintenance.js';
 import { createOriginPolicy } from './middleware/origin.js';
 import { MissionRecorder } from './missions/recorder.js';
+import { createMissionSaver } from './missions/saver.js';
 import { createMissionRouter } from './missions/routes.js';
 import { createTelemetryRouter } from './modules/telemetry/routes.js';
 import { TelemetryStore } from './modules/telemetry/store.js';
+import { SimResetClient } from './sim/reset.js';
 import { createSimRouter } from './sim/routes.js';
 import { createSystemRouter } from './system/routes.js';
 import { SimRunner } from './sim/runner.js';
@@ -45,9 +47,12 @@ export function createApp({
   contactRateLimit,
   googleClient = null,
   mailer = null,
+  simReset = new SimResetClient(),
+  resetTimeouts,
 }) {
   if (!db) throw new Error('createApp needs a database');
-  const service = new ConsoleService({ store, runner, recorder, envInfo });
+  const saver = createMissionSaver({ db, recorder });
+  const service = new ConsoleService({ store, runner, recorder, envInfo, db, saver, simReset, resetTimeouts });
   const originPolicy = createOriginPolicy(origins);
   const app = express();
   app.disable('x-powered-by');
@@ -92,7 +97,7 @@ export function createApp({
   api.use(createContactRouter({ db, ...(contactRateLimit ? { rateLimit: contactRateLimit } : {}) }));
   api.use(createSystemRouter({ db, store, runner, backupDir, wsPath, listWorlds, envInfo }));
   api.use(createSimRouter({ db, service, listWorlds }));
-  api.use(createMissionRouter({ db, recorder }));
+  api.use(createMissionRouter({ db, recorder, saver }));
   api.use('/telemetry', createTelemetryRouter(store));
   api.use('/admin', createAdminRouter({ db, runner }));
   api.use((_req, res) => sendError(res, 404, 'NOT_FOUND', 'ไม่พบ API นี้'));
@@ -179,6 +184,8 @@ export function createApp({
     store,
     runner,
     recorder,
+    saver,
+    simReset,
     service,
     broadcast,
     async close() {
