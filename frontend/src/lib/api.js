@@ -40,7 +40,9 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   }
   if (!response.ok) {
     const error = new ApiError(response.status, data?.error ?? { message: `HTTP ${response.status}` });
-    for (const fn of listeners) fn(error);
+    const retryAfter = Number(response.headers.get('Retry-After'));
+    if (Number.isFinite(retryAfter) && retryAfter > 0) error.retryAfter = retryAfter;
+    for (const fn of listeners) fn(error, path);
     throw error;
   }
   return data;

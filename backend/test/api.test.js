@@ -20,9 +20,9 @@ test('createApp needs a database', () => {
   assert.throws(() => createApp({}), /database/);
 });
 
-test('guests can watch telemetry but cannot start a sim', async () => {
+test('guests cannot read telemetry or control the simulator', async () => {
   for (const path of ['health', 'team', 'paths', 'goals', 'events', 'logs']) {
-    assert.equal((await client(t.base).get(`/api/v1/telemetry/${path}`)).status, 200, path);
+    assert.equal((await client(t.base).get(`/api/v1/telemetry/${path}`)).status, 401, path);
   }
   assert.equal((await client(t.base).post('/api/v1/sim/start', { count: 2, world: 'x' })).status, 401);
   assert.equal((await client(t.base).get('/api/v1/sim/worlds')).status, 401);
@@ -116,9 +116,9 @@ function openSocket(cookie, origin = ORIGIN) {
   });
 }
 
-test('websocket: guests may watch; a dead session cookie is refused', async () => {
+test('websocket: guests and dead sessions are refused', async () => {
   const guest = await openSocket(null);
-  assert.equal(guest.status, 101);
+  assert.equal(guest.status, 401);
   guest.ws.close();
   assert.equal((await openSocket('sid=not-a-real-session-token-xxxxx')).status, 401);
   const { ws, messages, status } = await openSocket(c.cookie());

@@ -15,9 +15,14 @@
     "express": "5.3.0",
     "pg": "^8.23.1",
     "rclnodejs": "2.2.0",
-    "ws": "8.22.0"
+    "ws": "8.23.2"
   },
   "allowScripts": {
     "rclnodejs@2.2.0": true
+  },
+  "overrides": {
+    "node-gyp": {
+      "tar": "8.1.7"
+    }
   }
 }

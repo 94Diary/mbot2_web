@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useAuth } from './auth.jsx';
+
 const MAX_LOGS = 1000;
 const MAX_LINES = 400;
 const RETRY_MS = 2000;
@@ -17,6 +19,8 @@ const EMPTY_SNAPSHOT = {
  * the robot log, and the Terminal lines of the running command.
  */
 export function TelemetryProvider({ children }) {
+  const { user, can, refresh } = useAuth();
+  const allowed = Boolean(user) && can('console.view');
   const [connection, setConnection] = useState('connecting');
   const [snapshot, setSnapshot] = useState(EMPTY_SNAPSHOT);
   const [logs, setLogs] = useState([]);
@@ -26,6 +30,16 @@ export function TelemetryProvider({ children }) {
   const lastSim = useRef(null);
 
   useEffect(() => {
+    if (!allowed) {
+      setConnection('ended');
+      setSnapshot(EMPTY_SNAPSHOT);
+      setLogs([]);
+      setLines([]);
+      setLastDataAt(null);
+      lastSim.current = null;
+      return undefined;
+    }
+    setConnection('connecting');
     let active = true;
     let socket;
     let retry;
@@ -61,6 +75,10 @@ export function TelemetryProvider({ children }) {
       };
       socket.onclose = (event) => {
         if (!active) return;
+        if (event.code === 4401) {
+          refresh();
+          setSnapshot(EMPTY_SNAPSHOT); setLogs([]); setLines([]); setLastDataAt(null);
+        }
         setConnection(event.code === 4401 ? 'ended' : 'disconnected');
         if (event.code !== 4401) retry = setTimeout(connect, RETRY_MS);
       };
@@ -72,7 +90,7 @@ export function TelemetryProvider({ children }) {
       clearTimeout(retry);
       socket?.close();
     };
-  }, []);
+  }, [allowed, user?.id, refresh]);
 
   const value = useMemo(() => ({ connection, ...snapshot, logs, lines, lastDataAt }), [connection, snapshot, logs, lines, lastDataAt]);
   return <TelemetryContext.Provider value={value}>{children}</TelemetryContext.Provider>;

@@ -1,5 +1,6 @@
 // คำขอจากเบราว์เซอร์ต้องมาจาก origin ที่อนุญาต (กัน CSRF ร่วมกับ cookie SameSite=Lax)
-// ไม่มี Origin = เครื่องมือเช่น curl ซึ่งไม่ได้ส่ง cookie ของเบราว์เซอร์ข้ามเว็บ
+// Requests carrying cookies must supply an allowed Origin for every write.
+// Non-browser clients without cookies may omit Origin; permissions still apply.
 export function createOriginPolicy(allowedOrigins) {
   const origins = new Set(allowedOrigins);
   const allows = (origin) => origin === undefined || origins.has(origin);
@@ -7,6 +8,14 @@ export function createOriginPolicy(allowedOrigins) {
     allows,
     middleware(request, response, next) {
       const origin = request.headers.origin;
+      const writes = !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
+      if (request.headers['sec-fetch-site'] === 'cross-site' ||
+          (writes && origin === undefined && request.headers.cookie)) {
+        return response.status(403).json({ error: { code: 'ORIGIN_DENIED', message: 'Origin required for browser writes' } });
+      }
+      if (writes && request.headers['content-type'] && !request.is('application/json')) {
+        return response.status(415).json({ error: { code: 'UNSUPPORTED_MEDIA_TYPE', message: 'Use application/json' } });
+      }
       response.vary('Origin');
       if (!allows(origin)) {
         return response.status(403).json({ error: { code: 'ORIGIN_DENIED', message: 'Origin not allowed' } });
