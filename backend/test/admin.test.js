@@ -103,7 +103,7 @@ test('settings validate, audit, and invites register members', async () => {
   assert.equal((await a.post('/api/v1/admin/invites', { role: 'admin' })).status, 403);
   const invite = (await a.post('/api/v1/admin/invites', {})).body;
   const reg = await client(t.base).post('/api/v1/auth/register', {
-    display_name: 'New', email: 'new@test.local', password: 'longenough1', invite: invite.code,
+    display_name: 'New', email: 'new@test.local', password: 'long-enough-pass-1', invite: invite.code,
   });
   assert.equal(reg.status, 201);
   const bytes = Buffer.from(await fetch(`${t.base}/api/v1/admin/audit/export.csv`, { headers: { Cookie: a.cookie() } })

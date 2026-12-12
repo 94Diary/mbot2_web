@@ -23,7 +23,7 @@ test('login sets an HttpOnly session cookie; wrong password is 401', async () =>
 
 test('/me without a session is a guest', async () => {
   const res = await client(t.base).get('/api/v1/me');
-  assert.deepEqual(res.body, { user: null, permissions: ['console.view', 'console.stop'] });
+  assert.deepEqual(res.body, { user: null, permissions: [] });
 });
 
 test('logout revokes the session', async () => {
@@ -36,7 +36,7 @@ test('logout revokes the session', async () => {
 });
 
 test('register follows the registration mode', async () => {
-  const body = { display_name: 'Cee', email: 'cee@test.local', password: 'longenough1' };
+  const body = { display_name: 'Cee', email: 'cee@test.local', password: 'long-enough-pass-1' };
   await setSettings(t.db, { registration: 'closed' });
   assert.equal((await client(t.base).post('/api/v1/auth/register', body)).body.error.code, 'REGISTRATION_CLOSED');
   await setSettings(t.db, { registration: 'invite' });
@@ -57,7 +57,7 @@ test('invite code registers with the invite role once', async () => {
   await setSettings(t.db, { registration: 'invite' });
   t.db.prepare(`INSERT INTO invites (code, role, created_by, created_at, expires_at)
     VALUES ('JOIN-1', 'member', 'x', '2026-01-01', '2999-01-01')`).run();
-  const body = { display_name: 'Dee', email: 'dee@test.local', password: 'longenough1', invite: 'JOIN-1' };
+  const body = { display_name: 'Dee', email: 'dee@test.local', password: 'long-enough-pass-1', invite: 'JOIN-1' };
   assert.equal((await client(t.base).post('/api/v1/auth/register', body)).status, 201);
   const again = await client(t.base).post('/api/v1/auth/register', { ...body, email: 'dee2@test.local' });
   assert.equal(again.status, 400);
@@ -98,5 +98,5 @@ test('permission table matches roles-permissions.md', () => {
   assert.ok(permissionsFor({ role: 'admin' }).includes('audit.view'));
   assert.ok(!permissionsFor({ role: 'admin' }).includes('users.role'));
   assert.ok(permissionsFor({ role: 'admin', is_owner: 1 }).includes('users.role'));
-  assert.deepEqual(permissionsFor(null), ['console.view', 'console.stop']);
+  assert.deepEqual(permissionsFor(null), []);
 });

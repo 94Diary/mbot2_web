@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { ROLE_LABEL, roleOf, useAuth } from '../lib/auth.jsx';
+import { useToast } from '../lib/toast.jsx';
 import { useSite } from '../lib/site.jsx';
 import { useTheme } from '../lib/theme.js';
 import { Banner, Button, Icon, UserAvatar } from '../ui/index.js';
@@ -9,6 +10,19 @@ import { Banner, Button, Icon, UserAvatar } from '../ui/index.js';
 function UserMenu() {
   const { user, logout, isAdmin } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
+  const [signingOut, setSigningOut] = useState(false);
+  const signOut = async () => {
+    setSigningOut(true);
+    try {
+      await logout();
+      navigate('/', { replace: true });
+    } catch (error) {
+      toast(error.message, 'err');
+    } finally {
+      setSigningOut(false);
+    }
+  };
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -29,7 +43,7 @@ function UserMenu() {
           <Link role="menuitem" to="/console/history" onClick={() => setOpen(false)}><Icon name="hist" size={18} />ประวัติของฉัน</Link>
           <Link role="menuitem" to="/account" onClick={() => setOpen(false)}><Icon name="key" size={18} />เปลี่ยนรหัสผ่าน</Link>
           {isAdmin ? <Link role="menuitem" to="/admin" onClick={() => setOpen(false)}><Icon name="shield" size={18} />หลังบ้าน</Link> : null}
-          <button type="button" role="menuitem" onClick={async () => { await logout(); navigate('/'); }}><Icon name="logout" size={18} />ออกจากระบบ</button>
+          <button type="button" role="menuitem" onClick={signOut} disabled={signingOut}><Icon name="logout" size={18} />ออกจากระบบ</button>
         </div>
       ) : null}
     </div>

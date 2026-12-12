@@ -1,7 +1,6 @@
 // ตารางสิทธิ์จาก docs/roles-permissions.md · guest = ไม่ได้ล็อกอิน
-// ผู้เยี่ยมชมดูคอนโซลสดและกดหยุดทุกตัวได้เพื่อความปลอดภัย (docs/roles-permissions.md + ดีไซน์)
-// แต่เริ่มซิม บันทึก และทิ้งผลต้องเข้าสู่ระบบ (console.use)
-const GUEST = ['console.view', 'console.stop'];
+// Public pages remain accessible; all robot telemetry and controls require login.
+const GUEST = [];
 const MEMBER = ['console.view', 'console.stop', 'console.use', 'history.own'];
 const ADMIN = [
   ...MEMBER, 'admin.access', 'dash.view', 'content.edit', 'content.delete', 'announce.edit',

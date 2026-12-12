@@ -48,29 +48,71 @@ function LoginStatus() {
   );
 }
 
-export function Login() {
-  const { user, login } = useAuth();
-  const navigate = useNavigate();
+function loginDestination(from, admin) {
+  if (typeof from === 'string' && /^\/(?:console|admin|account)(?:[/?#]|$)/.test(from)
+      && !/^\/admin\/login(?:[/?#]|$)/.test(from) && !from.includes('\\')) return from;
+  return admin ? '/admin' : '/console';
+}
+
+export function Login({ admin = false }) {
+  const { user, login, isAdmin, expired, logout } = useAuth();
   const location = useLocation();
   const { site } = useSite();
   const [form, setForm] = useState({ email: '', password: '' });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  if (user) return <Navigate to={location.state?.from ?? '/console'} replace />;
+  const [retryUntil, setRetryUntil] = useState(0);
+  const [time, setTime] = useState(Date.now);
+  const remaining = Math.max(0, Math.ceil((retryUntil - time) / 1000));
+  const from = loginDestination(location.state?.from, admin);
+
+  useEffect(() => {
+    if (!remaining) return undefined;
+    const timer = setTimeout(() => setTime(Date.now()), 1000);
+    return () => clearTimeout(timer);
+  }, [remaining, time]);
 
   const submit = async (event) => {
     event.preventDefault();
+    if (busy || remaining) return;
     setBusy(true);
     setError(null);
     try {
-      await login(form.email, form.password);
-      navigate(location.state?.from ?? '/console', { replace: true });
+      await login(form.email.trim(), form.password);
     } catch (err) {
+      setForm((previous) => ({ ...previous, password: '' }));
       setError(err);
+      if (err.retryAfter) {
+        const now = Date.now();
+        setTime(now);
+        setRetryUntil(now + err.retryAfter * 1000);
+      }
     } finally {
       setBusy(false);
     }
   };
+
+  if (user) {
+    if ((!admin && !/^\/admin(?:[/?#]|$)/.test(from)) || isAdmin) return <Navigate to={from} replace />;
+    return (
+      <AuthBox title="บัญชีนี้ไม่มีสิทธิ์เข้าหลังบ้าน" sub="เข้าสู่ระบบด้วยบัญชีผู้ดูแลหรือเจ้าของระบบเพื่อเปิดหน้านี้">
+        {error ? <Notice tone="red">{error.message}</Notice> : null}
+        <Button to="/console" variant="primary">ไปคอนโซลหุ่น</Button>
+        <Button loading={busy} onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            await logout();
+            setForm({ email: '', password: '' });
+          } catch (err) {
+            setError(err);
+          } finally {
+            setBusy(false);
+          }
+        }}>ออกจากระบบเพื่อเปลี่ยนบัญชี</Button>
+      </AuthBox>
+    );
+  }
   const field = { height: 48, boxSizing: 'border-box', border: '1px solid var(--line-strong)', borderRadius: 12, padding: '0 14px', font: 'inherit', color: 'var(--ink)', background: 'var(--bg)', width: '100%' };
   return (
     <div className="dz" style={{ minHeight: '100vh', display: 'flex', flexWrap: 'wrap' }}>
@@ -94,18 +136,20 @@ export function Login() {
         <LoginStatus />
       </section>
       <section aria-labelledby="login-title" style={{ flex: '1 1 400px', minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 32px', boxSizing: 'border-box', background: 'var(--panel)' }}>
-        <form onSubmit={submit} noValidate style={{ width: '100%', maxWidth: 400, display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <form onSubmit={submit} aria-busy={busy} style={{ width: '100%', maxWidth: 400, display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
             <div>
-              <h2 id="login-title" style={{ fontSize: 32 }}>เข้าสู่ระบบ</h2>
-              <p style={{ marginTop: 4, color: 'var(--ink-3)' }}>ใช้บัญชีของทีมโปรเจกต์ mBot2</p>
+              <h2 id="login-title" style={{ fontSize: 32 }}>{admin ? 'เข้าสู่ระบบผู้ดูแล' : 'เข้าสู่ระบบ'}</h2>
+              <p style={{ marginTop: 4, color: 'var(--ink-3)' }}>{admin ? 'สำหรับผู้ดูแลและเจ้าของระบบ mBot2' : 'ใช้บัญชีของทีมโปรเจกต์ mBot2'}</p>
             </div>
             <ThemeButton />
           </div>
+          {expired && !error ? <Notice tone="warn">เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง</Notice> : null}
           {error?.code === 'SUSPENDED' ? <SuspendedNotice detail={error.detail} /> : error ? <Notice tone="red">{error.message}</Notice> : null}
+          {remaining > 0 ? <p className="small muted">ลองใหม่ได้ใน {remaining} วินาที</p> : null}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <label htmlFor="user" style={{ fontSize: 13, fontWeight: 500 }}>อีเมล</label>
-            <input id="user" type="email" autoComplete="username" placeholder="you@team.local" required value={form.email}
+            <input id="user" type="email" autoComplete="username" placeholder="you@team.local" maxLength={254} required value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })} style={field} />
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -113,16 +157,18 @@ export function Login() {
               <label htmlFor="pass" style={{ fontSize: 13, fontWeight: 500 }}>รหัสผ่าน</label>
               <Link to="/contact" style={{ fontSize: 13 }}>ลืมรหัสผ่าน</Link>
             </div>
-            <input id="pass" type="password" autoComplete="current-password" required value={form.password}
+            <input id="pass" type="password" autoComplete="current-password" maxLength={1024} required value={form.password}
               onChange={(e) => setForm({ ...form, password: e.target.value })} style={field} />
           </div>
-          <button type="submit" disabled={busy} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 52, borderRadius: 999, border: 'none', background: 'var(--orange)', color: '#07080A', fontFamily: 'var(--font-head)', fontWeight: 700, fontSize: 18, cursor: 'pointer', boxShadow: 'inset 0 -3px 0 rgba(0,0,0,0.18)' }}>
+          <button type="submit" disabled={busy || remaining > 0} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 52, borderRadius: 999, border: 'none', background: 'var(--orange)', color: '#07080A', fontFamily: 'var(--font-head)', fontWeight: 700, fontSize: 18, cursor: 'pointer', boxShadow: 'inset 0 -3px 0 rgba(0,0,0,0.18)' }}>
             {busy ? <span className="spin">↻</span> : null}เข้าสู่ระบบ
             <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, color: 'var(--ink-4)', fontSize: 13 }}><span style={{ flex: 1, height: 1, background: 'var(--line)' }} />หรือ<span style={{ flex: 1, height: 1, background: 'var(--line)' }} /></div>
-          <Link to="/console" className="btn" style={{ minHeight: 48 }}>ใช้งานต่อโดยไม่ล็อกอิน</Link>
-          <p style={{ fontSize: 13, color: 'var(--ink-4)' }}>ไม่ล็อกอินก็ดูภารกิจที่กำลังวิ่ง บทเรียน และรู้จักหุ่นได้ แต่เชื่อมหุ่นและบันทึกภารกิจไม่ได้ · ยังไม่มีบัญชี <Link to="/register">สมัครด้วยรหัสเชิญ</Link></p>
+          <Link to="/lessons" className="btn" style={{ minHeight: 48 }}>อ่านบทเรียนโดยไม่ล็อกอิน</Link>
+          <p className="small muted">{admin
+            ? <Link to="/login">เข้าสู่ระบบสมาชิก</Link>
+            : <><Link to="/admin/login">เข้าสู่ระบบผู้ดูแล</Link>{site.registration !== 'closed' ? <> · <Link to="/register">สมัครสมาชิก</Link></> : null}</>}</p>
         </form>
       </section>
     </div>
@@ -166,7 +212,7 @@ export function Register() {
         <TextInput label="ชื่อที่แสดง" value={form.display_name} onChange={set('display_name')} error={fields.display_name} maxLength={40} required />
         <TextInput label="อีเมล" type="email" autoComplete="email" value={form.email} onChange={set('email')} error={fields.email} required />
         <PasswordInput autoComplete="new-password" value={form.password} onChange={set('password')} error={fields.password}
-          hint="อย่างน้อย 8 ตัวอักษร" required />
+          hint="อย่างน้อย 12 ตัวอักษร" required />
         <Button type="submit" variant="primary" size="lg" loading={busy}>สมัครสมาชิก</Button>
       </form>
       <p className="muted small">มีบัญชีแล้ว? <Link to="/login">เข้าสู่ระบบ</Link></p>
@@ -195,10 +241,11 @@ export function Account() {
   };
   return (
     <AuthBox title="เปลี่ยนรหัสผ่าน" sub="เปลี่ยนแล้วเครื่องอื่นที่เข้าสู่ระบบไว้จะถูกออกจากระบบ">
+      {error && !error.fields ? <Notice tone="red">{error.message}</Notice> : null}
       <form className="col" style={{ gap: 14 }} onSubmit={submit} noValidate>
         <PasswordInput label="รหัสผ่านปัจจุบัน" autoComplete="current-password" value={form.current}
           onChange={(e) => setForm({ ...form, current: e.target.value })} error={error?.fields?.current} />
-        <PasswordInput label="รหัสผ่านใหม่" autoComplete="new-password" value={form.next} hint="อย่างน้อย 8 ตัวอักษร"
+        <PasswordInput label="รหัสผ่านใหม่" autoComplete="new-password" value={form.next} hint="อย่างน้อย 12 ตัวอักษร"
           onChange={(e) => setForm({ ...form, next: e.target.value })} error={error?.fields?.next} />
         <Button type="submit" variant="primary" loading={busy}>บันทึก</Button>
       </form>

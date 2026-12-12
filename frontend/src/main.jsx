@@ -76,6 +76,7 @@ function App() {
     <Routes>
       <Route element={<Root />}>
         <Route path="login" element={<Login />} />
+        <Route path="admin/login" element={<Login admin />} />
         <Route element={<PublicLayout />}>
           <Route index element={<Home />} />
           <Route path="register" element={<Register />} />
@@ -103,19 +104,35 @@ function App() {
           </Route>
           <Route element={<RequirePerm perm="admin.access" />}>
             <Route path="admin" element={<AdminLayout />}>
-              <Route index element={<Dashboard />} />
-              <Route path="system" element={<SystemStatus />} />
-              <Route path="lessons" element={<AdminLessons />} />
-              <Route path="lessons/:id" element={<LessonEdit />} />
-              <Route path="messages" element={<Messages />} />
-              <Route path="machine" element={<Machine />} />
-              <Route path="backups" element={<Backups />} />
-              <Route path="users" element={<Users />} />
-              <Route path="roles" element={<Roles />} />
-              <Route path="missions" element={<AdminMissions />} />
-              <Route path="announcements" element={<Announcements />} />
-              <Route path="settings" element={<Settings />} />
-              <Route path="audit" element={<Audit />} />
+              <Route element={<RequirePerm perm="dash.view" />}>
+                <Route index element={<Dashboard />} />
+                <Route path="system" element={<SystemStatus />} />
+              </Route>
+              <Route element={<RequirePerm perm="content.edit" />}>
+                <Route path="lessons" element={<AdminLessons />} />
+                <Route path="lessons/:id" element={<LessonEdit />} />
+              </Route>
+              <Route element={<RequirePerm perm="users.view" />}>
+                <Route path="users" element={<Users />} />
+                <Route path="roles" element={<Roles />} />
+                <Route path="messages" element={<Messages />} />
+              </Route>
+              <Route element={<RequirePerm perm="settings.edit" />}>
+                <Route path="machine" element={<Machine />} />
+                <Route path="settings" element={<Settings />} />
+              </Route>
+              <Route element={<RequirePerm perm="backup.run" />}>
+                <Route path="backups" element={<Backups />} />
+              </Route>
+              <Route element={<RequirePerm perm="data.view" />}>
+                <Route path="missions" element={<AdminMissions />} />
+              </Route>
+              <Route element={<RequirePerm perm="announce.edit" />}>
+                <Route path="announcements" element={<Announcements />} />
+              </Route>
+              <Route element={<RequirePerm perm="audit.view" />}>
+                <Route path="audit" element={<Audit />} />
+              </Route>
             </Route>
           </Route>
         </Route>

@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useConsent } from '../features/consent/CookieConsent.jsx';
 import { LogoMark, ThemeButton } from '../features/design/Brand.jsx';
 import { ROLE_LABEL, roleOf, useAuth } from '../lib/auth.jsx';
+import { useToast } from '../lib/toast.jsx';
 import { useSite } from '../lib/site.jsx';
 import { Banner, Icon } from '../ui/index.js';
 
@@ -25,6 +26,19 @@ export function TopBanners() {
 function UserMenu() {
   const { user, logout, isAdmin } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
+  const [signingOut, setSigningOut] = useState(false);
+  const signOut = async () => {
+    setSigningOut(true);
+    try {
+      await logout();
+      navigate('/', { replace: true });
+    } catch (error) {
+      toast(error.message, 'err');
+    } finally {
+      setSigningOut(false);
+    }
+  };
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const { pathname } = useLocation();
@@ -56,13 +70,13 @@ function UserMenu() {
               <Link role="menuitem" to="/console/history">ภารกิจของฉัน</Link>
               <Link role="menuitem" to="/account">เปลี่ยนรหัสผ่าน</Link>
               {isAdmin ? <Link role="menuitem" to="/admin"><span className="sp">หลังบ้าน · Dashboard เว็บ</span><span className="pill orange">ผู้ดูแล</span></Link> : null}
-              <button type="button" role="menuitem" onClick={async () => { await logout(); navigate('/'); }}>ออกจากระบบ</button>
+              <button type="button" role="menuitem" onClick={signOut} disabled={signingOut}>ออกจากระบบ</button>
             </>
           ) : (
             <>
               <div style={{ padding: 10 }}>
                 <strong>ผู้เยี่ยมชม</strong>
-                <p className="small muted" style={{ marginTop: 4 }}>ดูบทเรียน รู้จักหุ่น และดูภารกิจที่กำลังวิ่งได้ เข้าสู่ระบบเพื่อเชื่อมหุ่นและเก็บประวัติ</p>
+                <p className="small muted" style={{ marginTop: 4 }}>อ่านบทเรียนและรู้จักหุ่น เข้าสู่ระบบเพื่อดูภารกิจสดได้ เข้าสู่ระบบเพื่อเชื่อมหุ่นและเก็บประวัติ</p>
               </div>
               <Link role="menuitem" to="/login" style={{ fontWeight: 600 }}>เข้าสู่ระบบ</Link>
             </>

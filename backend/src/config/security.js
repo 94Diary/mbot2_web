@@ -16,7 +16,15 @@ export function readConfig(env) {
   if (!Number.isInteger(sessionDays) || sessionDays < 1 || sessionDays > 90) {
     throw new Error('MBOT2_SESSION_DAYS must be an integer from 1 to 90.');
   }
+  if (env.MBOT2_COOKIE_SECURE !== undefined && !['true', 'false'].includes(env.MBOT2_COOKIE_SECURE)) {
+    throw new Error('MBOT2_COOKIE_SECURE must be true or false.');
+  }
+  const cookieSecure = env.MBOT2_COOKIE_SECURE === 'true';
+  if (env.NODE_ENV === 'production' && !cookieSecure) {
+    throw new Error('Production requires HTTPS and MBOT2_COOKIE_SECURE=true.');
+  }
   return {
+    cookieSecure,
     host,
     port: Number(env.PORT || 8000),
     origins,

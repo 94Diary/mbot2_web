@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { useAuth } from '../lib/auth.jsx';
-import { Button, Icon } from '../ui/index.js';
+import { ROLE_LABEL, roleOf, useAuth } from '../lib/auth.jsx';
+import { Button, Icon, Pill } from '../ui/index.js';
 
 const GROUPS = [
   ['ภาพรวม', [['/admin', 'stats', 'Dashboard', 'dash.view', true], ['/admin/system', 'wifi', 'สถานะระบบ', 'dash.view']]],
@@ -21,7 +21,7 @@ const GROUPS = [
 ];
 
 export function AdminLayout() {
-  const { can } = useAuth();
+  const { user, can } = useAuth();
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
   useEffect(() => setOpen(false), [pathname]);
@@ -44,6 +44,12 @@ export function AdminLayout() {
       <div className="amain">
         <div className="abody">
           <div className="side-toggle"><Button size="sm" icon="menu" onClick={() => setOpen((o) => !o)}>เมนูหลังบ้าน</Button></div>
+          <div className="row wrapr" style={{ gap: 8, marginBottom: 16 }}>
+            <Pill tone="orange">{ROLE_LABEL[roleOf(user)]}</Pill>
+            <span className="small muted">{user.display_name}</span>
+            <span className="sp" />
+            <Button size="sm" icon="key" to="/account">เปลี่ยนรหัสผ่าน</Button>
+          </div>
           <Outlet />
         </div>
       </div>

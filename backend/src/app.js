@@ -39,6 +39,7 @@ export function createApp({
   listWorlds = () => [],
   envInfo = () => ({}),
   sessionDays = 7,
+  cookieSecure = false,
   backupDir = '/nonexistent/backups',
   wsPath = '/nonexistent',
   contactRateLimit,
@@ -48,11 +49,15 @@ export function createApp({
   const originPolicy = createOriginPolicy(origins);
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 'loopback');
+  // Do not trust caller-controlled X-Forwarded-For for authentication limits.
+  app.set('trust proxy', false);
 
   const api = express.Router();
   api.use((_req, res, next) => {
-    res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+      'Cross-Origin-Resource-Policy': 'same-origin' });
     next();
   });
   api.use(originPolicy.middleware);
@@ -74,7 +79,7 @@ export function createApp({
     });
   });
   api.get('/announcements/active', async (req, res) => res.json({ items: await activeAnnouncements(db, req.user) }));
-  api.use(createAuthRouter(db, { sessionDays }));
+  api.use(createAuthRouter(db, { sessionDays, cookieSecure }));
   api.use(maintenanceGate(db));
   api.use(createContentRouter({ db }));
   api.use(createContactRouter({ db, ...(contactRateLimit ? { rateLimit: contactRateLimit } : {}) }));
@@ -99,7 +104,7 @@ export function createApp({
   };
 
   async function upgrade(request, socket, head) {
-    if (request.url !== '/ws/telemetry' || !originPolicy.allows(request.headers.origin)) {
+    if (request.url !== '/ws/telemetry' || !request.headers.origin || !originPolicy.allows(request.headers.origin)) {
       socket.destroy();
       return;
     }

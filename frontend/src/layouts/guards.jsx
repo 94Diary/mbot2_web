@@ -12,7 +12,7 @@ export function MaintenanceGate({ children }) {
   const { isAdmin, loading } = useAuth();
   const { pathname } = useLocation();
   if (loading) return <Loading />;
-  if (site.maintenance && !isAdmin && !['/login'].includes(pathname)) {
+  if (site.maintenance && !isAdmin && !['/login', '/admin/login'].includes(pathname)) {
     return (
       <div className="wrap page">
         <Gate icon="set" title="เว็บปิดปรับปรุงชั่วคราว" action={<Button to="/login">เข้าสู่ระบบผู้ดูแล</Button>}>
@@ -29,7 +29,11 @@ export function RequirePerm({ perm }) {
   const { user, loading, can } = useAuth();
   const location = useLocation();
   if (loading) return <Loading />;
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (!user) {
+    const login = location.pathname.startsWith('/admin') ? '/admin/login' : '/login';
+    const from = location.pathname + location.search + location.hash;
+    return <Navigate to={login} replace state={{ from }} />;
+  }
   if (perm && !can(perm)) {
     return (
       <div className="wrap page">

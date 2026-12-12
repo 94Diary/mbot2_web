@@ -18,7 +18,7 @@ export async function createSession(db, userId, { ip = null, userAgent = null, d
 
 /** The active user for a session token, or null (expired, revoked, or user not active). */
 export async function userForToken(db, token) {
-  if (typeof token !== 'string' || token.length < 20) return null;
+  if (typeof token !== 'string' || token.length < 20 || token.length > 128) return null;
   const session = (await db.prepare('SELECT * FROM sessions WHERE id = ? AND revoked_at IS NULL').get(digest(token)));
   if (!session || session.expires_at <= nowIso()) return null;
   const user = (await refreshStatus(db, (await findUserById(db, session.user_id))));
@@ -38,8 +38,8 @@ export async function revokeUserSessions(db, userId) {
   (await db.prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(nowIso(), userId));
 }
 
-export function sessionCookie(token, days) {
-  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${days * 86400}`;
+export function sessionCookie(token, days, secure = false) {
+  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${days * 86400}${secure ? '; Secure' : ''}`;
 }
 
 export const clearedCookie = `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;

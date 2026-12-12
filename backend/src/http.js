@@ -20,8 +20,9 @@ export const conflict = (code, message) => new HttpError(409, code, message);
 export function errorHandler(error, _req, res, next) {
   if (res.headersSent) return next(error);
   if (error instanceof HttpError) return sendError(res, error.status, error.code, error.message, error.fields);
+  if (error?.type === 'entity.too.large') return sendError(res, 413, 'PAYLOAD_TOO_LARGE', 'ข้อมูลที่ส่งมีขนาดใหญ่เกินไป');
   if (error?.type === 'entity.parse.failed') return sendError(res, 400, 'VALIDATION', 'รูปแบบข้อมูลไม่ถูกต้อง');
-  console.error(error);
+  console.error('Request failed:', error.code || error.name || 'Error');
   return sendError(res, 500, 'INTERNAL', 'เกิดข้อผิดพลาดในเซิร์ฟเวอร์ ลองใหม่อีกครั้ง');
 }
 

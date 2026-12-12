@@ -33,6 +33,7 @@ const app = createApp({
   listWorlds: () => listWorlds(config.wsPath),
   envInfo: () => gitInfo(config.wsPath),
   sessionDays: config.sessionDays,
+  cookieSecure: config.cookieSecure,
   backupDir: config.backupDir,
   wsPath: config.wsPath,
 });
