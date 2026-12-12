@@ -1,7 +1,7 @@
 export const DEFAULT_SETTINGS = Object.freeze({
   title: 'mBot2 Maze Ops',
   tagline: 'ฝูงหุ่น mBot2 สำรวจเขาวงกตเป็นทีม',
-  registration: 'invite',
+  registration: 'open',
   maintenance: false,
   description: 'ศูนย์ควบคุมและห้องเรียนของโปรเจกต์ฝูงหุ่น mBot2 สำรวจเขาวงกต',
   noindex: true,
@@ -19,7 +19,7 @@ const optionalText = (max) => (v) => typeof v === 'string' && v.length <= max;
 const VALIDATORS = {
   title: (v) => typeof v === 'string' && v.trim().length >= 1 && v.length <= 60,
   tagline: (v) => typeof v === 'string' && v.length <= 140,
-  registration: (v) => ['open', 'invite', 'closed'].includes(v),
+  registration: (v) => ['open', 'closed'].includes(v),
   maintenance: (v) => typeof v === 'boolean',
   description: optionalText(200),
   noindex: (v) => typeof v === 'boolean',

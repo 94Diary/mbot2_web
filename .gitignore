@@ -5,4 +5,12 @@ __pycache__/
 .env
 frontend/node_modules/
 frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
 backend/node_modules/
+
+# canon skill handoff files (ui-checklist)
+.canon/
+
+# superpowers brainstorm mockups
+.superpowers/

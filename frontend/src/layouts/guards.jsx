@@ -1,6 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/auth.jsx';
-import { useSite } from '../lib/site.jsx';
+import { useSite } from '../lib/useSite.js';
 import { Button, Gate, Skeleton } from '../ui/index.js';
 
 function Loading() {
@@ -33,6 +33,11 @@ export function RequirePerm({ perm }) {
     const login = location.pathname.startsWith('/admin') ? '/admin/login' : '/login';
     const from = location.pathname + location.search + location.hash;
     return <Navigate to={login} replace state={{ from }} />;
+  }
+  // บัญชีใหม่ (Google หรืออีเมล) ต้องตั้งชื่อที่แสดงก่อนเข้าหน้าสมาชิกใดๆ · บังคับที่หน้าเว็บเท่านั้น (spec › หน้าตั้งชื่อที่แสดง)
+  if (user.needs_display_name === true) {
+    const from = location.pathname + location.search + location.hash;
+    return <Navigate to="/welcome" replace state={{ from }} />;
   }
   if (perm && !can(perm)) {
     return (

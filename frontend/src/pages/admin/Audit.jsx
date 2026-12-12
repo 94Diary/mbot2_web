@@ -7,7 +7,7 @@ import { useDebounced, useListParams } from '../../lib/listParams.js';
 
 const ACTIONS = [
   ['', 'ทุกการกระทำ'], ['user.', 'ผู้ใช้'], ['role.', 'บทบาท'], ['settings.', 'ตั้งค่า'], ['announce.', 'ประกาศ'],
-  ['sim.', 'ซิม'], ['mission.', 'ภารกิจ'], ['invite.', 'รหัสเชิญ'], ['auth.', 'เข้าสู่ระบบไม่สำเร็จ'],
+  ['sim.', 'ซิม'], ['mission.', 'ภารกิจ'], ['invite.', 'รหัสเชิญ'], ['auth.', 'เข้าสู่ระบบ'],
 ];
 
 function Json({ value }) {
@@ -48,7 +48,7 @@ export function Audit() {
                       onKeyDown={(e) => e.key === 'Enter' && setOpen(open === a.id ? null : a.id)}>
                       <td className="M small" style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(a.at)}</td>
                       <td>{a.actor_name ?? <span className="muted">ระบบ / ไม่ทราบ</span>}</td>
-                      <td><Pill tone={a.action.startsWith('auth.') ? 'warn' : 'gray'}>{a.action}</Pill></td>
+                      <td><Pill tone={a.action === 'auth.failed' ? 'warn' : 'gray'}>{a.action}</Pill></td>
                       <td>{a.summary}</td>
                     </tr>
                     {open === a.id ? (

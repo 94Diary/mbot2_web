@@ -26,6 +26,8 @@
 | [design-tokens.md](design-tokens.md) | ตั้งค่าธีม | สี ฟอนต์ ความโค้ง ระยะ เงา breakpoint การเคลื่อนไหว |
 | [data-model.md](data-model.md) | ออกแบบฐานข้อมูล | ตารางข้อมูลทั้งหมดและฟิลด์ |
 | [api.md](api.md) | ทำ backend | endpoint ของเซิร์ฟเวอร์เว็บ |
+| [GOOGLE_SETUP.md](GOOGLE_SETUP.md) | เปิดใช้ปุ่มเข้าสู่ระบบด้วย Google | สร้าง OAuth Client ใน Google Cloud Console และใส่ค่าใน `backend/.env` |
+| [EMAIL_SETUP.md](EMAIL_SETUP.md) | เปิดใช้การสมัครด้วยรหัสยืนยันทางอีเมล | สร้าง App Password ของ Gmail และใส่ค่าใน `backend/.env` |
 | [robot-code-changes.md](robot-code-changes.md) | ทีมโค้ดหุ่น | สิ่งที่ต้องแก้ในแพ็กเกจ ROS ให้เว็บใช้งานได้ |
 | [research.md](research.md) | อยากรู้ที่มา | แนวทางจากการค้นคว้า 15 แหล่ง และนำมาใช้ตรงไหน |
 | [roadmap.md](roadmap.md) | วางแผนงาน | ลำดับการสร้าง และเรื่องที่ยังต้องตัดสินใจ |

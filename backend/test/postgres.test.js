@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
-import { openPostgres, postgresSql } from '../src/db/postgres.js';
+import { assertSchemaCurrent, openPostgres, postgresSql } from '../src/db/postgres.js';
 import { createApp } from '../src/app.js';
 import { createUser } from '../src/auth/users.js';
 import { writeAudit } from '../src/db/audit.js';
@@ -30,14 +30,51 @@ test('Supabase integration uses a disposable schema', {
   const dir = mkdtempSync(join(tmpdir(), 'mbot2-pg-test-'));
   try {
     const migrationDir = new URL('../migrations/postgres/', import.meta.url);
-    for (const name of readdirSync(migrationDir).filter(name => name.endsWith('.sql')).sort()) {
+    const migrations = readdirSync(migrationDir).filter(name => name.endsWith('.sql')).sort();
+    assert.equal(migrations.at(-1), '005_email_signup.sql');
+    for (const name of migrations.slice(0, -1)) {
       const migration = readFileSync(new URL(name, migrationDir), 'utf8');
       await admin.exec(migration.replace(/\bmbot2\b/g, schema));
     }
     db = await openPostgres(process.env.MBOT2_TEST_DATABASE_URL, { schema });
+    // Before 005: the backend must refuse to start, and existing users must survive 005.
+    await assert.rejects(assertSchemaCurrent(db), /migration 005/);
+    await db.prepare('INSERT INTO users (id, email, display_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run('00000000-0000-4000-8000-000000000005', 'before005@test.local', 'Before', 'hash', '2026-01-01T00:00:00.000Z');
+    const migration005 = readFileSync(new URL('005_email_signup.sql', migrationDir), 'utf8').replace(/\bmbot2\b/g, schema);
+    await admin.exec(migration005);
+    await admin.exec(migration005);
+    await assertSchemaCurrent(db);
+    const before005 = await db.prepare('SELECT needs_display_name, email_verified_at FROM users WHERE email = ?').get('before005@test.local');
+    assert.equal(before005.needs_display_name, 0);
+    assert.equal(before005.email_verified_at, null);
+    await assert.rejects(db.prepare('UPDATE users SET needs_display_name = 2').run(), (error) => error.code === '23514');
+    await db.prepare('INSERT INTO email_signups (email, code_hash, sent_at, expires_at) VALUES (?, ?, ?, ?)')
+      .run('pg@test.local', 'scrypt$x$y', '2026-01-01T00:00:00.000Z', '2026-01-01T00:10:00.000Z');
+    await assert.rejects(db.prepare('UPDATE email_signups SET attempts = 6').run(), (error) => error.code === '23514');
+    await db.prepare('DELETE FROM email_signups').run();
+    await db.prepare('DELETE FROM users WHERE email = ?').run('before005@test.local');
     const owner = await createUser(db, { email: 'owner@test.local', displayName: 'Owner',
       password: 'correct-horse-9', role: 'admin', isOwner: true });
+    assert.equal(owner.needs_display_name, 0);
+    const emailUser = await createUser(db, { email: 'mail@test.local', displayName: 'mail', password: 'correct-horse-9',
+      emailVerifiedAt: new Date().toISOString(), needsDisplayName: true });
+    assert.equal(emailUser.needs_display_name, 1);
+    assert.ok(emailUser.email_verified_at);
     assert.equal(await seedLessons(db), 13);
+
+    // Migration 004: password-less Google accounts, unique subjects, invite → open, safe to re-run.
+    await assertSchemaCurrent(db);
+    const googleUser = await createUser(db, { email: 'google@test.local', displayName: 'Google', password: null, googleSub: 'pg-sub-1' });
+    assert.equal(googleUser.password_hash, null);
+    assert.equal(googleUser.google_sub, 'pg-sub-1');
+    await assert.rejects(createUser(db, { email: 'google2@test.local', displayName: 'Google 2', password: null, googleSub: 'pg-sub-1' }),
+      (error) => error.code === '23505');
+    await db.prepare('INSERT INTO site_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value')
+      .run('registration', JSON.stringify('invite'));
+    const migration004 = readFileSync(new URL('004_google_login.sql', migrationDir), 'utf8');
+    await admin.exec(migration004.replace(/\bmbot2\b/g, schema));
+    assert.equal((await db.prepare("SELECT value FROM site_settings WHERE key = 'registration'").get()).value, '"open"');
 
     // A rollback must also undo writes after an await and release its pinned connection.
     await assert.rejects(db.transaction(async () => {

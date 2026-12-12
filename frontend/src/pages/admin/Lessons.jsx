@@ -4,7 +4,7 @@ import { Markdown } from '../../features/content/Markdown.jsx';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../lib/auth.jsx';
 import { fmtDateTime, fmtRelative } from '../../lib/format.js';
-import { useSite } from '../../lib/site.jsx';
+import { useSite } from '../../lib/useSite.js';
 import { useToast } from '../../lib/toast.jsx';
 import { useAsync } from '../../lib/useAsync.js';
 import {
@@ -110,9 +110,13 @@ export function LessonEdit() {
   const area = useRef(null);
   const slugTouched = useRef(!isNew);
 
-  useEffect(() => {
-    if (existing.data) { setForm({ ...existing.data }); setSavedAt(existing.data.updated_at); }
-  }, [existing.data]);
+  // ข้อมูลจาก server มาใหม่ → ตั้งฟอร์มระหว่าง render (ไม่ใช้ effect)
+  const [loaded, setLoaded] = useState(null);
+  if (existing.data && existing.data !== loaded) {
+    setLoaded(existing.data);
+    setForm({ ...existing.data });
+    setSavedAt(existing.data.updated_at);
+  }
 
   const set = (patch) => { setForm((f) => ({ ...f, ...patch })); setDirty(true); };
   const payload = (f, status) => ({

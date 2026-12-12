@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api } from '../../lib/api.js';
-import { useSite } from '../../lib/site.jsx';
+import { useSite } from '../../lib/useSite.js';
 import { useToast } from '../../lib/toast.jsx';
 import { useAsync } from '../../lib/useAsync.js';
 import { Button, ConfirmModal, ErrorNotice, Notice, Segmented, Skeleton, TextInput, Textarea, ToggleRow } from '../../ui/index.js';
+
+const REGISTRATION_OPTIONS = [{ value: 'open', label: 'เปิด' }, { value: 'closed', label: 'ปิดรับ' }];
 
 const TABS = [
   ['general', 'ทั่วไป', ['title', 'tagline', 'registration']],
@@ -21,7 +23,12 @@ export function Settings() {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [confirmMaint, setConfirmMaint] = useState(false);
-  useEffect(() => { if (s.data) setForm(s.data); }, [s.data]);
+  // ข้อมูลจาก server เปลี่ยน (โหลดครั้งแรก/บันทึก) → ตั้งค่าฟอร์มใหม่ระหว่าง render แทนการใช้ effect
+  const [loaded, setLoaded] = useState(null);
+  if (s.data && s.data !== loaded) {
+    setLoaded(s.data);
+    setForm(s.data);
+  }
 
   const save = async (patch) => {
     setBusy(true);
@@ -55,7 +62,13 @@ export function Settings() {
             <TextInput label="คำโปรย" maxLength={140} value={form.tagline} hint="แสดงในหน้าแรก" onChange={(e) => set('tagline', e.target.value)} />
             <div className="field"><span>การสมัครสมาชิก</span>
               <Segmented label="การสมัครสมาชิก" value={form.registration} onChange={(v) => set('registration', v)}
-                options={[{ value: 'open', label: 'เปิด' }, { value: 'invite', label: 'ต้องมีรหัสเชิญ' }, { value: 'closed', label: 'ปิดรับ' }]} /></div>
+                options={REGISTRATION_OPTIONS} />
+              {REGISTRATION_OPTIONS.some((o) => o.value === form.registration) ? (
+                <span className="hint">เปิด = ใครก็สมัครได้ (รวมสมัครด้วย Google) · ปิดรับ = คนที่มีบัญชีแล้วยังเข้าสู่ระบบได้</span>
+              ) : (
+                <Notice tone="warn">ค่าที่บันทึกไว้เป็นแบบเดิม (รหัสเชิญ) ตอนนี้ระบบถือว่าปิดรับ เลือก เปิด หรือ ปิดรับ แล้วกดบันทึก</Notice>
+              )}
+              {f.registration ? <span className="err">{f.registration}</span> : null}</div>
             <p className="muted small">ภาษา: ไทย · เขตเวลา: Asia/Bangkok (UTC+7)</p>
           </>
         ) : null}

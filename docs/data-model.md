@@ -9,11 +9,13 @@
 | id | uuid | |
 | email | citext unique | |
 | display_name | text ≤40 | |
-| password_hash | text | argon2id |
+| password_hash | text? | `scrypt$salt$key` (`auth/passwords.js`) · **null = บัญชีที่สมัครผ่าน Google** ล็อกอินด้วยรหัสผ่านไม่ได้ (migration 004) |
+| google_sub | text? unique | `sub` จาก id_token ของ Google · null = ยังไม่ผูก · ผูกแล้วห้ามเขียนทับ · ห้ามส่งออกทาง API (migration 004) |
 | role | enum `member`, `admin` | ผู้เยี่ยมชมไม่มีแถว |
 | is_owner | bool | ต้อง role=admin · ต้องมี owner ≥1 เสมอ |
 | status | enum `unverified`, `active`, `suspended`, `banned`, `deleted` | |
-| email_verified_at | timestamptz? | |
+| email_verified_at | text? (ISO 8601) | null = ยังไม่ยืนยัน · ตั้งเมื่อสมัครด้วยรหัสอีเมล, สมัครด้วย Google หรือผูก Google เข้าบัญชีเก่า (migration 005) |
+| needs_display_name | int 0/1 default 0 | 1 = บัญชีใหม่ที่ยังไม่ได้ตั้งชื่อที่แสดง (migration 005) |
 | totp_secret | text? (เข้ารหัส) | บังคับเมื่อ role=admin |
 | avatar_color | text | |
 | locale | text default `th` | |
@@ -101,7 +103,7 @@ user_id · lesson_id · completed_at
 id · text · level (`info`, `warn`, `red`) · audience (`all`, `members`, `admins`) · starts_at · ends_at · enabled · created_by
 
 ## site_settings (แถวเดียว / key-value)
-title · tagline · description · contact_email · contact_line · contact_phone · registration (`open`, `invite`, `closed`) · default_role · indexable (bool) · og_image_key · maintenance (bool) · locale · timezone · log_retention_days · consent_retention_days
+title · tagline · description · contact_email · contact_line · contact_phone · registration (`open`, `closed` · ค่าเริ่มต้น `open` · `invite` เป็นค่าเก่าที่ migration 004 เปลี่ยนเป็น `open`) · default_role · indexable (bool) · og_image_key · maintenance (bool) · locale · timezone · log_retention_days · consent_retention_days
 
 ## security_settings
 force_https · admin_2fa · password_min_len · lockout_attempts · lockout_minutes · captcha_after · session_idle_minutes · agent_repair_days (30) · agent_min_version
@@ -148,3 +150,139 @@ all_goals_found_at ส่วน mission_robots เพิ่ม assigned_goal_id 
 เป้าหมายและเส้นทางอ้างข้ามภารกิจไม่ได้
 ข้อมูลเส้นทางทั้งหมดบันทึกพร้อมภารกิจเมื่อผู้ใช้กดบันทึกหลังจบรอบ
 ไฟล์สำรองเก่าสามารถกู้คืนได้ โดยฟิลด์ analytics ที่ยังไม่มีจะเป็นค่าเริ่มต้นหรือ null
+
+## เข้าสู่ระบบด้วย Google: migration 004 (2026-12-12)
+
+spec: `docs/superpowers/specs/2026-12-12-auth-google-redesign-design.md` · API: ส่วน "บัญชีและ Google" ใน api.md
+
+### สิ่งที่เปลี่ยนในตาราง
+
+| ตาราง | เปลี่ยน | ใครเขียน | ใครอ่าน |
+|---|---|---|---|
+| `users.password_hash` | `TEXT NOT NULL` → `TEXT` (null ได้) | `createUser` (สมัครด้วยรหัสผ่าน), `/me/password` · Google flow เขียน null | `/auth/login`, `/me/password`, `publicUser` (แปลงเป็น `has_password`) |
+| `users.google_sub` | เพิ่ม `TEXT` unique, null ได้ | Google callback เท่านั้น (สร้างบัญชี หรือผูกเมื่อเดิมเป็น null) | Google callback |
+| `site_settings` key `registration` | ค่าที่เก็บ `"invite"` → `"open"` · ค่าเริ่มต้นในโค้ดเปลี่ยนเป็น `open` | `PATCH /admin/settings` (รับแค่ `open` / `closed`) | `/auth/register`, Google callback, `GET /site` |
+
+- ไม่มีตารางใหม่ · ไม่แตะตาราง `invites` (ยังอยู่ แต่หน้าเว็บไม่ใช้)
+- อีเมลยัง unique ทั้งตาราง **รวมแถว deleted** (SQLite: `UNIQUE COLLATE NOCASE` · Postgres: `users_email_lower_unique`) Google flow จึงต้องค้นหาโดยรวมแถว deleted
+- ค่าใน `site_settings.value` เก็บเป็น JSON text เช่น `'"open"'` (มีเครื่องหมายคำพูด)
+
+### Postgres: `backend/migrations/postgres/004_google_login.sql` (ไฟล์ใหม่ ห้ามแก้ 001–003)
+
+```sql
+BEGIN;
+SET LOCAL search_path = mbot2, pg_catalog;
+ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_unique ON users (google_sub);
+UPDATE site_settings SET value = '"open"' WHERE key = 'registration' AND value = '"invite"';
+COMMIT;
+```
+- รันซ้ำได้ (idempotent) · ต้องอ้าง schema ด้วยคำว่า `mbot2` ตรงๆ เพราะ `test/postgres.test.js` แทนที่ `\bmbot2\b` ด้วย schema ชั่วคราว
+- ไม่ต้องเพิ่ม RLS หรือ grant เพราะไม่มีตารางใหม่
+- **ตรวจตอนเปิด backend**: `assertSchemaCurrent(db)` (ใน `src/db/postgres.js`) ถ้า `db.kind === 'postgres'` และไม่พบคอลัมน์ `users.google_sub` ใน `information_schema.columns` ของ schema ปัจจุบัน ให้ throw
+  `ฐานข้อมูล Supabase ยังไม่มีคอลัมน์ users.google_sub: ต้องรัน migration 004 ก่อน (backend/migrations/postgres/004_google_login.sql)`
+  - เรียกใน `src/index.js` และ `scripts/create-owner.js` หลัง `openConfiguredDb`
+  - **ห้ามใส่ไว้ใน `openPostgres`** เพราะ `test/postgres.test.js` และขั้นตอนรัน migration จริงต้องเปิด connection ได้ก่อน 004 จะถูกรัน
+
+### SQLite: `src/db/schema.sql` + `src/db/index.js`
+
+- `schema.sql` (ฐานใหม่): ในตาราง `users` เปลี่ยนเป็น `password_hash TEXT,` และเพิ่ม `google_sub TEXT UNIQUE,` ไว้ในคำสั่ง `CREATE TABLE` เลย
+  - **ห้าม** เพิ่ม `CREATE INDEX … ON users(google_sub)` แยกใน `schema.sql` เพราะไฟล์นี้รันกับฐานเก่าก่อน rebuild และจะล้มเพราะยังไม่มีคอลัมน์
+- `index.js` (ฐานเก่า): หลัง `sqlite.exec(SCHEMA)` ถ้า `PRAGMA table_info(users)` บอกว่า `password_hash` ยัง `notnull = 1` หรือยังไม่มี `google_sub` ให้ rebuild ตาราง `users` ครั้งเดียว
+  1. `PRAGMA foreign_keys = OFF` (ต้องอยู่นอก transaction)
+  2. `BEGIN` → `CREATE TABLE users_new (...)` ตามนิยามใหม่ → `INSERT INTO users_new (<คอลัมน์เดิม>) SELECT <คอลัมน์เดิม> FROM users` → `DROP TABLE users` → `ALTER TABLE users_new RENAME TO users`
+  3. `UPDATE site_settings SET value = '"open"' WHERE key = 'registration' AND value = '"invite"'`
+  4. `PRAGMA foreign_key_check` ต้องว่าง ไม่อย่างนั้น `ROLLBACK` แล้ว throw → `COMMIT`
+  5. `PRAGMA foreign_keys = ON`
+  - ตารางที่อ้าง `users(id)` (sessions, suspensions, missions, …) ต้องยังใช้ได้และข้อมูลครบหลัง rebuild
+
+### ระบบสำรองข้อมูล
+
+- `LEGACY_COLUMN_DEFAULTS` ใน `src/system/backups.js` เพิ่ม `users: { google_sub: null }` เพื่อให้ไฟล์สำรองก่อน 004 ยังกู้คืนได้
+- ไฟล์สำรองเก่ามี `password_hash` ครบทุกแถวอยู่แล้ว จึงไม่ต้องมีค่าเริ่มต้นของคอลัมน์นี้
+
+## สมัครด้วยอีเมล: migration 005 (2026-12-12 รอบ 2)
+
+spec: `docs/superpowers/specs/2026-12-12-signup-email-otp-design.md` · API: ส่วน "สมัครด้วยอีเมล + ตั้งชื่อที่แสดง" ใน api.md
+
+### สิ่งที่เปลี่ยน
+
+| ตาราง/คอลัมน์ | เปลี่ยน | ใครเขียน | ใครอ่าน |
+|---|---|---|---|
+| `users.email_verified_at` | เพิ่ม `TEXT` null ได้ · แถวเดิม = null | `createUser` (complete, Google สร้างบัญชี), `linkGoogleSub` (กฎ b2) | กฎ b1/b2 ของ Google, `publicUser` → `email_verified` |
+| `users.needs_display_name` | เพิ่ม `INTEGER NOT NULL DEFAULT 0 CHECK (needs_display_name IN (0, 1))` · แถวเดิม = 0 | `createUser` (1 สำหรับ complete และ Google สร้างบัญชี), `PATCH /me` (0) | `publicUser` → `needs_display_name` |
+| `email_signups` | ตารางใหม่ | send-code (upsert/ลบเมื่อส่งไม่สำเร็จ/ลบแถวเก่า), verify-code (attempts, token), complete (ลบ) | verify-code, complete |
+
+`createUser` รับพารามิเตอร์เพิ่ม `emailVerifiedAt = null`, `needsDisplayName = false` (ค่าเริ่มต้นคงพฤติกรรมเดิมของ `create-owner` และเทสเก่า)
+
+### ตาราง `email_signups` (ข้อมูลชั่วคราว ไม่มี FK)
+
+| คอลัมน์ | ชนิด | หมายเหตุ |
+|---|---|---|
+| email | TEXT PRIMARY KEY | `trim().toLowerCase()` · 1 แถวต่ออีเมล |
+| code_hash | TEXT NOT NULL | `scrypt$salt$key` จาก `hashPassword(code)` · ห้ามเก็บรหัสตรงๆ |
+| sent_at | TEXT NOT NULL | ISO 8601 UTC · ใช้ทั้ง cooldown 60 วินาทีและลบแถวเก่า 24 ชม. |
+| expires_at | TEXT NOT NULL | `sent_at + 10 นาที` |
+| attempts | INTEGER NOT NULL DEFAULT 0 | `CHECK (attempts BETWEEN 0 AND 5)` |
+| verified_at | TEXT | ตั้งเมื่อรหัสถูก |
+| token_hash | TEXT UNIQUE | sha256 hex ของ `signup_token` · null ก่อนยืนยัน |
+| token_expires_at | TEXT | `verified_at + 30 นาที` |
+
+- index: PK (`email`), unique (`token_hash`; null หลายแถวได้ทั้ง SQLite และ Postgres), `email_signups_sent_at` บน (`sent_at`) สำหรับลบแถวเก่า
+- เวลาเก็บเป็น ISO string เหมือนตารางอื่น จึงเทียบด้วย `<`/`>` ได้ทั้งสองฐาน
+- แถวของอีเมลที่มีบัญชีแล้ว (แถวหลอก) หน้าตาเหมือนแถวปกติทุกคอลัมน์ ห้ามมีคอลัมน์บอกความต่าง
+- **ไม่อยู่ใน `RESTORE_TABLES`** (ไม่สำรอง ไม่กู้คืน) และไม่มีใน audit
+
+### Postgres: `backend/migrations/postgres/005_email_signup.sql` (ไฟล์ใหม่ ห้ามแก้ 001–004)
+
+```sql
+-- Email sign-up with a one-time code (2026-12-12): verified emails, first-login display name,
+-- and short-lived pending sign-ups. Safe to run again.
+BEGIN;
+SET LOCAL search_path = mbot2, pg_catalog;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS needs_display_name INTEGER NOT NULL DEFAULT 0
+  CHECK (needs_display_name IN (0, 1));
+CREATE TABLE IF NOT EXISTS email_signups (
+  email TEXT PRIMARY KEY,
+  code_hash TEXT NOT NULL,
+  sent_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5),
+  verified_at TEXT,
+  token_hash TEXT UNIQUE,
+  token_expires_at TEXT
+);
+CREATE INDEX IF NOT EXISTS email_signups_sent_at ON email_signups (sent_at);
+ALTER TABLE email_signups ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON email_signups FROM PUBLIC;
+COMMIT;
+```
+- รันซ้ำได้: `ADD COLUMN IF NOT EXISTS` ข้ามทั้ง clause รวม CHECK เมื่อมีคอลัมน์แล้ว
+- อ้าง schema ด้วย `mbot2` ตรงๆ (เทสแทนที่ `\bmbot2\b` ด้วย schema ชั่วคราว)
+- RLS + REVOKE ตามแบบ 002 (backend ใช้ role เจ้าของตาราง จึงไม่ถูก RLS บล็อก)
+- จำนวนตารางใน schema กลายเป็น 21 (`openPostgres` เช็ก ≥ 20 อยู่แล้ว ไม่ต้องแก้)
+- **ตรวจตอนเปิด backend**: `assertSchemaCurrent(db)` ตรวจทีละรายการ แล้ว throw ข้อความของรายการแรกที่ขาด
+  1. `users.google_sub` → ข้อความเดิมของ 004
+  2. `users.needs_display_name` และ `email_signups.token_hash` → `ฐานข้อมูล Supabase ยังไม่มีส่วนของการสมัครด้วยอีเมล: ต้องรัน migration 005 ก่อน (backend/migrations/postgres/005_email_signup.sql)`
+
+### SQLite: `src/db/schema.sql` + `src/db/index.js`
+
+- `schema.sql` (ฐานใหม่)
+  - ใน `CREATE TABLE users` เพิ่ม `email_verified_at TEXT,` และ `needs_display_name INTEGER NOT NULL DEFAULT 0 CHECK (needs_display_name IN (0, 1)),` (ก่อน `created_at`)
+  - เพิ่ม `CREATE TABLE IF NOT EXISTS email_signups (...)` นิยามเดียวกับ Postgres และ `CREATE INDEX IF NOT EXISTS email_signups_sent_at ON email_signups(sent_at);` (ปลอดภัยเพราะเป็นตารางใหม่)
+- `index.js` (ฐานเก่า): เพิ่มใน `additions`
+  ```js
+  users: {
+    email_verified_at: 'TEXT',
+    needs_display_name: 'INTEGER NOT NULL DEFAULT 0 CHECK (needs_display_name IN (0, 1))',
+  },
+  ```
+  - ลำดับใน `openDb` คงเดิม: `exec(SCHEMA)` → `upgradeUsersTable` (ฐานก่อน 004 จะ rebuild ด้วยนิยามใหม่ที่มีคอลัมน์ 005 แล้ว คอลัมน์ใหม่ได้ค่า default) → `additions`
+  - `upgradeUsersTable` คัดลอกเฉพาะคอลัมน์เดิมอยู่แล้ว ไม่ต้องแก้
+
+### ระบบสำรองข้อมูล
+
+- `LEGACY_COLUMN_DEFAULTS.users` เพิ่ม `email_verified_at: null`, `needs_display_name: 0` → ไฟล์สำรองก่อน 005 กู้คืนได้ และผู้ใช้เดิมไม่เห็นหน้าตั้งชื่อ
+- `email_signups` ไม่อยู่ใน `RESTORE_TABLES` (คงรายการเดิม)

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../lib/auth.jsx';
-import { useSite } from '../../lib/site.jsx';
+import { useSite } from '../../lib/useSite.js';
 import { Button, EmptyState, Icon, Notice, Select, TextInput, Textarea } from '../../ui/index.js';
 import { useDebounced } from '../../lib/listParams.js';
 
@@ -64,9 +64,15 @@ export function Search() {
   const [q, setQ] = useState(params.get('q') ?? '');
   const debounced = useDebounced(q, 250);
   const [result, setResult] = useState(null);
+  // คำค้นว่าง → ล้างผลระหว่าง render (ไม่ใช้ effect)
+  const [lastQuery, setLastQuery] = useState(debounced);
+  if (debounced !== lastQuery) {
+    setLastQuery(debounced);
+    if (!debounced.trim()) setResult(null);
+  }
   useEffect(() => {
     setParams(debounced ? { q: debounced } : {}, { replace: true });
-    if (!debounced.trim()) { setResult(null); return undefined; }
+    if (!debounced.trim()) return undefined;
     const controller = new AbortController();
     api(`/search?q=${encodeURIComponent(debounced)}`, { signal: controller.signal }).then(setResult).catch(() => {});
     return () => controller.abort();

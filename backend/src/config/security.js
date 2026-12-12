@@ -3,6 +3,33 @@ import { join } from 'node:path';
 
 export const DEFAULT_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
 export const TELEMETRY_PROTOCOL = 'mbot2.telemetry.v1';
+export const DEFAULT_GOOGLE_REDIRECT_URI = 'http://127.0.0.1:5173/api/v1/auth/google/callback';
+
+function readGoogle(env) {
+  const redirectUri = (env.GOOGLE_REDIRECT_URI || '').trim() || DEFAULT_GOOGLE_REDIRECT_URI;
+  let url = null;
+  try { url = new URL(redirectUri); } catch { /* reported below */ }
+  if (!url || !['http:', 'https:'].includes(url.protocol)) {
+    throw new Error('GOOGLE_REDIRECT_URI must be an http(s) URL.');
+  }
+  return {
+    clientId: (env.GOOGLE_CLIENT_ID || '').trim(),
+    clientSecret: (env.GOOGLE_CLIENT_SECRET || '').trim(),
+    redirectUri,
+  };
+}
+
+export const DEFAULT_MAIL_FROM_NAME = 'mBot2 Maze Ops';
+
+/** Gmail sender for sign-up codes. The app password is only handed to the SMTP transport. */
+function readMail(env) {
+  const fromName = [...String(env.MAIL_FROM_NAME || '').replace(/[\r\n]/g, '').trim()].slice(0, 100).join('');
+  return {
+    user: String(env.GMAIL_USER || '').trim(),
+    password: String(env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, ''),
+    fromName: fromName || DEFAULT_MAIL_FROM_NAME,
+  };
+}
 
 export function readConfig(env) {
   const host = env.HOST || '127.0.0.1';
@@ -33,6 +60,8 @@ export function readConfig(env) {
     backupDir: env.MBOT2_BACKUP_DIR || join(process.cwd(), 'backups'),
     wsPath: env.MBOT2_WS_PATH || join(homedir(), 'ros2_ws'),
     sessionDays,
+    google: readGoogle(env),
+    mail: readMail(env),
     robotNames: (env.MBOT2_ROBOTS || 'mbot1,mbot2,mbot3,mbot4,mbot5').split(',').map((name) => name.trim()).filter(Boolean),
   };
 }

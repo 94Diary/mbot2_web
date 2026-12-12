@@ -9,7 +9,9 @@ export function createOriginPolicy(allowedOrigins) {
     middleware(request, response, next) {
       const origin = request.headers.origin;
       const writes = !['GET', 'HEAD', 'OPTIONS'].includes(request.method);
-      if (request.headers['sec-fetch-site'] === 'cross-site' ||
+      // Google's redirect back to the callback is a cross-site top-level navigation.
+      const googleCallback = request.method === 'GET' && request.path === '/auth/google/callback';
+      if ((request.headers['sec-fetch-site'] === 'cross-site' && !googleCallback) ||
           (writes && origin === undefined && request.headers.cookie)) {
         return response.status(403).json({ error: { code: 'ORIGIN_DENIED', message: 'Origin required for browser writes' } });
       }

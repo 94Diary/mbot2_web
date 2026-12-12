@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "ui-checklist": {
+      "commit": "edc89016b6d6a102a61bc2ec0c44163fb63bc407",
+      "computedHash": "94033114acc37908d1b42864579a2d83c69788fcee55cd45da247e5bc8c2e0de",
+      "skillPath": "claude/skills/ui-checklist/SKILL.md",
+      "source": "erclx/canon",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

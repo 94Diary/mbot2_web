@@ -23,6 +23,26 @@ export function postgresSql(sql) {
   );
 }
 
+async function hasColumn(db, table, column) {
+  const { rows } = await db.query(`SELECT column_name FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`, [table, column]);
+  return rows.length > 0;
+}
+
+/**
+ * Refuses to start on a Postgres schema that predates migration 004 or 005. Kept out of openPostgres
+ * so the test harness and the migration step can still connect before they are applied.
+ */
+export async function assertSchemaCurrent(db) {
+  if (db.kind !== 'postgres') return;
+  if (!(await hasColumn(db, 'users', 'google_sub'))) {
+    throw new Error('ฐานข้อมูล Supabase ยังไม่มีคอลัมน์ users.google_sub: ต้องรัน migration 004 ก่อน (backend/migrations/postgres/004_google_login.sql)');
+  }
+  if (!(await hasColumn(db, 'users', 'needs_display_name')) || !(await hasColumn(db, 'email_signups', 'token_hash'))) {
+    throw new Error('ฐานข้อมูล Supabase ยังไม่มีส่วนของการสมัครด้วยอีเมล: ต้องรัน migration 005 ก่อน (backend/migrations/postgres/005_email_signup.sql)');
+  }
+}
+
 export async function openPostgres(connectionString, { schema = 'mbot2' } = {}) {
   if (!/^[a-z][a-z0-9_]*$/.test(schema)) throw new Error('Invalid database schema');
   const url = new URL(connectionString);

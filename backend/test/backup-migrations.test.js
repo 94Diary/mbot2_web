@@ -12,6 +12,8 @@ const NEW_TABLES = new Set(['mission_goals', 'mission_routes', 'route_runs', 'mi
 const NEW_COLUMNS = {
   missions: new Set(['expected_goal_count', 'current_phase', 'exploration_completed_at', 'all_goals_found_at']),
   mission_robots: new Set(['assigned_goal_id', 'reached_goal_id']),
+  // Added by migrations 004 and 005; pre-goal backups also predate them.
+  users: new Set(['google_sub', 'email_verified_at', 'needs_display_name']),
 };
 const quote = (name) => '"' + name.replaceAll('"', '""') + '"';
 
@@ -109,6 +111,47 @@ for (const provider of ['sqlite', 'logical']) {
     });
   }
 }
+
+for (const provider of ['sqlite', 'logical']) {
+  for (const format of ['sqlite', 'json']) {
+    test('backups made before migration 004 restore with google_sub null (' + format + ' into ' + provider + ')', async () => {
+      const f = fixture();
+      try {
+        const id = format === 'sqlite' ? legacySqlite(f.raw, f.dir) : legacyJson(f.raw, f.dir);
+        f.raw.prepare("UPDATE users SET google_sub = 'linked-after-backup'").run();
+        const db = provider === 'logical' ? asyncLogicalDb(f.raw) : f.raw;
+        await restoreBackup(db, f.dir, id);
+        const users = f.raw.prepare('SELECT * FROM users').all();
+        assert.equal(users.length, 1);
+        for (const user of users) assert.equal(user.google_sub, null);
+        assert.equal(users[0].password_hash, 'hash');
+      } finally { f.close(); }
+    });
+  }
+}
+
+for (const provider of ['sqlite', 'logical']) {
+  for (const format of ['sqlite', 'json']) {
+    test('pre-005 backup restores with needs_display_name 0 (' + format + ' into ' + provider + ')', async () => {
+      const f = fixture();
+      try {
+        const id = format === 'sqlite' ? legacySqlite(f.raw, f.dir) : legacyJson(f.raw, f.dir);
+        f.raw.prepare("UPDATE users SET needs_display_name = 1, email_verified_at = '2026-12-12T00:00:00.000Z'").run();
+        const db = provider === 'logical' ? asyncLogicalDb(f.raw) : f.raw;
+        await restoreBackup(db, f.dir, id);
+        const users = f.raw.prepare('SELECT * FROM users').all();
+        assert.equal(users.length, 1);
+        assert.equal(users[0].needs_display_name, 0);
+        assert.equal(users[0].email_verified_at, null);
+        assert.equal(users[0].display_name, 'original');
+      } finally { f.close(); }
+    });
+  }
+}
+
+test('email_signups is never backed up or restored', () => {
+  assert.equal(RESTORE_TABLES.includes('email_signups'), false);
+});
 
 test('legacy logical checksum is verified before normalization', async () => {
   const f = fixture();

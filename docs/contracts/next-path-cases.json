@@ -1,0 +1,205 @@
+{
+  "description": "Shared cases for safeNextPath(next, admin). Both backend/test/next-path.test.js and frontend/src/lib/nextPath.test.js must load this file and assert every case. Do not copy the cases into the tests. Owner: architect.",
+  "cases": [
+    {
+      "next": null,
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": null,
+      "admin": true,
+      "expected": "/admin"
+    },
+    {
+      "next": 42,
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "",
+      "admin": true,
+      "expected": "/admin"
+    },
+    {
+      "next": "/console",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/console/history?page=2#top",
+      "admin": false,
+      "expected": "/console/history?page=2#top"
+    },
+    {
+      "next": "/console?tab=log",
+      "admin": true,
+      "expected": "/console?tab=log"
+    },
+    {
+      "next": "/admin",
+      "admin": false,
+      "expected": "/admin"
+    },
+    {
+      "next": "/admin/users?role=admin",
+      "admin": true,
+      "expected": "/admin/users?role=admin"
+    },
+    {
+      "next": "/account",
+      "admin": false,
+      "expected": "/account"
+    },
+    {
+      "next": "/account#password",
+      "admin": false,
+      "expected": "/account#password"
+    },
+    {
+      "next": "/consoleevil",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/Console",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/admin/login",
+      "admin": true,
+      "expected": "/admin"
+    },
+    {
+      "next": "/admin/login",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/admin/login/",
+      "admin": true,
+      "expected": "/admin"
+    },
+    {
+      "next": "/admin/login?x=1",
+      "admin": true,
+      "expected": "/admin"
+    },
+    {
+      "next": "/admin/login#x",
+      "admin": true,
+      "expected": "/admin"
+    },
+    {
+      "next": "/login",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/register",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "console",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": " /console",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "https://evil.example/console",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "//evil.example",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "///evil.example",
+      "admin": true,
+      "expected": "/admin"
+    },
+    {
+      "next": "/console//evil.example",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/console?r=//evil.example",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/\\evil.example",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/console\\..\\admin",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/console/../../evil",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/console/..",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/console\r\nSet-Cookie: x=1",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/console\u0000",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/console\tx",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/console x",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "javascript:alert(1)",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/console/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "admin": false,
+      "expected": "/console"
+    },
+    {
+      "next": "/console/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "admin": false,
+      "expected": "/console/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ]
+}

@@ -16,6 +16,8 @@
   --bot-1: #ff6b1a;
   --bot-2: #1b9bd1;
   --bot-3: #b6e33c;
+  /* สีโลโก้ G ของ Google (สีแบรนด์ เหมือนกันทุกธีม) */
+  --google-g-red: #ea4335; --google-g-blue: #4285f4; --google-g-yellow: #fbbc05; --google-g-green: #34a853;
 }
 
 .theme-dark {
@@ -29,6 +31,12 @@
   --red: #e5251b; --red-ink: #ff6b5e; --red-soft: #3a0f0b;
   --lime: #b6e33c; --lime-ink: #b6e33c;
   --chip: #eef1f5; --chip-ink: #14161a; --overlay: rgba(0, 0, 0, 0.55);
+  /* ปุ่ม Google ตามแนวทางของ Google (แบบมืด) */
+  --google-bg: #131314; --google-line: #8e918f; --google-ink: #e3e3e3;
+  /* หน้าล็อกอิน/สมัคร (A2) */
+  --auth-side: #0b0c0f; --auth-glow: radial-gradient(420px 280px at 100% 0%, rgba(255, 107, 26, 0.1), transparent 70%);
+  --focus-ring: rgba(255, 107, 26, 0.18);
+  --shadow-cta: 0 10px 30px -10px rgba(255, 107, 26, 0.7), inset 0 -3px 0 rgba(0, 0, 0, 0.18);
   color-scheme: dark;
 }
 
@@ -43,5 +51,11 @@
   --red: #d7261e; --red-ink: #c21c12; --red-soft: #fbe1dd;
   --lime: #b6e33c; --lime-ink: #4d7a00;
   --chip: #ffffff; --chip-ink: #14161a; --overlay: rgba(20, 22, 26, 0.45);
+  /* ปุ่ม Google ตามแนวทางของ Google (แบบสว่าง) */
+  --google-bg: #ffffff; --google-line: #747775; --google-ink: #1f1f1f;
+  /* หน้าล็อกอิน/สมัคร (A2) */
+  --auth-side: #f5f7f9; --auth-glow: radial-gradient(420px 280px at 100% 0%, rgba(240, 96, 15, 0.09), transparent 70%);
+  --focus-ring: rgba(240, 96, 15, 0.2);
+  --shadow-cta: 0 10px 24px -12px rgba(240, 96, 15, 0.6), inset 0 -3px 0 rgba(0, 0, 0, 0.18);
   color-scheme: light;
 }
