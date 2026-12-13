@@ -19,6 +19,7 @@ beforeEach(() => {
   mocks.api.mockReset();
   mocks.api.mockImplementation(async (path, options) => {
     if (path === '/me' && !options) return { user: null, permissions: [] };
+    if (path === '/auth/trial') return { user: null, permissions: [], trial: { expires_at: new Date(Date.now() + 1000).toISOString() } };
     if (path === '/auth/signup/complete') return { user: NEW_USER, permissions: ['console.view'] };
     if (path === '/me' && options.method === 'PATCH') {
       return { user: { ...NEW_USER, display_name: options.body.display_name, needs_display_name: false }, permissions: ['console.view'] };
@@ -51,5 +52,40 @@ describe('AuthProvider', () => {
     render(<AuthProvider><Probe /></AuthProvider>);
     await waitFor(() => expect(probe.current.loading).toBe(false));
     expect(probe.current.register).toBeUndefined();
+  });
+
+  it('startTrial stores the guest session', async () => {
+    render(<AuthProvider><Probe /></AuthProvider>);
+    await waitFor(() => expect(probe.current.loading).toBe(false));
+    await act(async () => { await probe.current.startTrial(); });
+    expect(mocks.api).toHaveBeenCalledWith('/auth/trial', { method: 'POST', body: {} });
+    expect(probe.current.isTrial).toBe(true);
+    expect(probe.current.trial.expires_at).toBeTruthy();
+  });
+
+  it('expiry refreshes /me and flags trialExpired', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await probe.current.startTrial(); });
+      expect(probe.current.isTrial).toBe(true);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+      expect(probe.current.isTrial).toBe(false);
+      expect(probe.current.trialExpired).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('login clears trial', async () => {
+    mocks.api.mockImplementation(async (path) => {
+      if (path === '/me') return { user: null, permissions: [], trial: { expires_at: new Date(Date.now() + 3600000).toISOString() } };
+      if (path === '/auth/login') return { user: NEW_USER, permissions: [] };
+      throw new Error(`unexpected ${path}`);
+    });
+    render(<AuthProvider><Probe /></AuthProvider>);
+    await waitFor(() => expect(probe.current.isTrial).toBe(true));
+    await act(async () => { await probe.current.login('a@b.c', 'x'); });
+    expect(probe.current.trial).toBeNull();
+    expect(probe.current.isTrial).toBe(false);
   });
 });

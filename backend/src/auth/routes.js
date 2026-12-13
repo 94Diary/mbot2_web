@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { writeAudit } from '../db/audit.js';
+import { getSettings } from '../db/settings.js';
+import { bumpDailyVisit } from '../db/visits.js';
 import { HttpError, badRequest } from '../http.js';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, hashPassword, verifyPassword } from './passwords.js';
 import { createGoogleRouter } from './googleRoutes.js';
@@ -8,9 +10,10 @@ import { createSignupRouter } from './signupRoutes.js';
 import { createAuthRateLimit } from './rateLimit.js';
 import { permissionsFor } from './permissions.js';
 import { requireLogin, sessionToken } from './middleware.js';
+import { clearedTrialCookie, endGuestSession, trialCookie, trialToken } from './trials.js';
 import { clearedCookie, createSession, revokeSession, revokeUserSessions, sessionCookie } from './sessions.js';
 import {
-  DISPLAY_NAME_ERROR, activeSuspension, findUserByEmail, publicUser, refreshStatus, updateDisplayName, validateDisplayName,
+  DISPLAY_NAME_ERROR, activeSuspension, findUserByEmail, markTourDone, publicUser, refreshStatus, updateDisplayName, validateDisplayName,
 } from './users.js';
 
 async function suspendedError(db, user) {
@@ -26,7 +29,7 @@ async function suspendedError(db, user) {
   return error;
 }
 
-export function createAuthRouter(db, { sessionDays = 7, cookieSecure = false, googleClient = null, mailer = null } = {}) {
+export function createAuthRouter(db, { sessionDays = 7, cookieSecure = false, googleClient = null, mailer = null, trials } = {}) {
   const router = Router();
   const rateLimit = createAuthRateLimit();
   // Equalize the expensive password check for unknown and password-less accounts.
@@ -55,8 +58,36 @@ export function createAuthRouter(db, { sessionDays = 7, cookieSecure = false, go
     }
     await revokeSession(db, sessionToken(req));
     const token = (await createSession(db, user.id, meta(req)));
-    res.set('Set-Cookie', sessionCookie(token, sessionDays, cookieSecure));
+    res.append('Set-Cookie', sessionCookie(token, sessionDays, cookieSecure));
+    endGuestSession(req, res, trials, cookieSecure);
     return res.json({ user: publicUser(user), permissions: permissionsFor(user) });
+  });
+
+  // Guest session (docs/api.md "ลองใช้แบบ guest"): memory only, no user row, nothing audited.
+  router.post('/auth/trial', async (req, res) => {
+    if (req.user) throw new HttpError(409, 'CONFLICT', 'ออกจากระบบก่อนจึงจะลองใช้แบบ guest ได้');
+    if (req.trial) return res.json({ user: null, permissions: [], trial: req.trial });
+    if ((await getSettings(db)).maintenance) throw new HttpError(503, 'MAINTENANCE', 'เว็บปิดปรับปรุงชั่วคราว');
+    rateLimit([['trial-ip', req.ip, 5, 3600000]], res);
+    const made = trials.create();
+    if (!made) {
+      res.set('Retry-After', '60');
+      throw new HttpError(429, 'RATE_LIMITED', 'ทำรายการบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่');
+    }
+    try {
+      await bumpDailyVisit(db, 'trials');
+    } catch (error) {
+      trials.revoke(made.token);
+      throw error;
+    }
+    res.append('Set-Cookie', trialCookie(made.token, cookieSecure));
+    return res.status(201).json({ user: null, permissions: [], trial: { expires_at: made.expires_at } });
+  });
+
+  router.delete('/auth/trial', (req, res) => {
+    trials.revoke(trialToken(req));
+    res.set('Set-Cookie', clearedTrialCookie(cookieSecure));
+    res.status(204).end();
   });
 
   // Retired 2026-12-12: accounts are created only after proving the email (/auth/signup/*) or via Google.
@@ -73,7 +104,7 @@ export function createAuthRouter(db, { sessionDays = 7, cookieSecure = false, go
   });
 
   router.get('/me', async (req, res) => {
-    res.json({ user: publicUser(req.user), permissions: permissionsFor(req.user) });
+    res.json({ user: publicUser(req.user), permissions: permissionsFor(req.user), trial: req.trial ?? null });
   });
 
   // Only display_name; other fields in the body are ignored.
@@ -87,6 +118,12 @@ export function createAuthRouter(db, { sessionDays = 7, cookieSecure = false, go
       summary: `ตั้งชื่อที่แสดงเป็น ${name}`, before: { display_name: req.user.display_name }, after: { display_name: name },
       ip: req.ip, userAgent: req.get('user-agent') ?? null,
     });
+    res.json({ user: publicUser(user), permissions: permissionsFor(user) });
+  });
+
+  router.post('/me/tour/done', requireLogin, async (req, res) => {
+    rateLimit([['tour-user', req.user.id, 20, 900000]], res);
+    const user = await markTourDone(db, req.user.id);
     res.json({ user: publicUser(user), permissions: permissionsFor(user) });
   });
 
@@ -111,8 +148,8 @@ export function createAuthRouter(db, { sessionDays = 7, cookieSecure = false, go
     res.status(204).end();
   });
 
-  router.use(createGoogleRouter(db, { googleClient, rateLimit, sessionDays, cookieSecure }));
-  router.use(createSignupRouter(db, { mailer, rateLimit, sessionDays, cookieSecure }));
+  router.use(createGoogleRouter(db, { googleClient, rateLimit, sessionDays, cookieSecure, trials }));
+  router.use(createSignupRouter(db, { mailer, rateLimit, sessionDays, cookieSecure, trials }));
 
   return router;
 }

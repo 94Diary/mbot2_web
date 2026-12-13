@@ -7,7 +7,7 @@ import { AdminLayout } from './layouts/AdminLayout.jsx';
 import { ConsoleHeader } from './layouts/ConsoleHeader.jsx';
 import { ConsoleLayout } from './layouts/ConsoleLayout.jsx';
 import { ErrorBoundary } from './layouts/ErrorBoundary.jsx';
-import { MaintenanceGate, RequirePerm } from './layouts/guards.jsx';
+import { MaintenanceGate, RequireConsole, RequirePerm } from './layouts/guards.jsx';
 import { SiteFooter, SiteHeader, TopBanners } from './layouts/SiteHeader.jsx';
 import { AuthProvider } from './lib/AuthProvider.jsx';
 import { RobotPrefsProvider } from './lib/robots.jsx';
@@ -27,6 +27,7 @@ import { Backups, Machine, Messages, SystemStatus } from './pages/admin/SystemPa
 import { Users } from './pages/admin/Users.jsx';
 import { Connect } from './pages/console/Connect.jsx';
 import { Control } from './pages/console/Control.jsx';
+import { Demo } from './pages/console/Demo.jsx';
 import { History } from './pages/console/History.jsx';
 import { MissionDetail } from './pages/console/MissionDetail.jsx';
 import { Team } from './pages/console/Team.jsx';
@@ -43,6 +44,7 @@ import './styles/design.css';
 function ConsoleHome() {
   const { sim, mission, connection } = useTelemetry();
   if (connection === 'connecting') return null;
+  if (connection === 'trial') return <Navigate to="/console/connect" replace />;
   return <Navigate to={SIM_ACTIVE.has(sim.state) || mission.phase !== 'idle' ? '/console/control' : '/console/connect'} replace />;
 }
 
@@ -93,11 +95,12 @@ function App() {
           <Route path="*" element={<NotFound />} />
         </Route>
         <Route element={<WorkShell />}>
-          <Route element={<RequirePerm perm="console.view" />}>
+          <Route element={<RequireConsole />}>
             <Route path="console" element={<ConsoleLayout />}>
               <Route index element={<ConsoleHome />} />
               <Route path="connect" element={<Connect />} />
               <Route path="control" element={<Control />} />
+              <Route path="demo" element={<Demo />} />
               <Route path="team" element={<Team />} />
               <Route path="history" element={<History />} />
               <Route path="missions/:id" element={<MissionDetail />} />

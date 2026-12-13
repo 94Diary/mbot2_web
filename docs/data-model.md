@@ -11,11 +11,12 @@
 | display_name | text ≤40 | |
 | password_hash | text? | `scrypt$salt$key` (`auth/passwords.js`) · **null = บัญชีที่สมัครผ่าน Google** ล็อกอินด้วยรหัสผ่านไม่ได้ (migration 004) |
 | google_sub | text? unique | `sub` จาก id_token ของ Google · null = ยังไม่ผูก · ผูกแล้วห้ามเขียนทับ · ห้ามส่งออกทาง API (migration 004) |
-| role | enum `member`, `admin` | ผู้เยี่ยมชมไม่มีแถว |
+| role | enum `member`, `admin` | ผู้เยี่ยมชมและผู้ทดลองใช้ (guest, บทบาท `trial`) ไม่มีแถว |
 | is_owner | bool | ต้อง role=admin · ต้องมี owner ≥1 เสมอ |
 | status | enum `unverified`, `active`, `suspended`, `banned`, `deleted` | |
 | email_verified_at | text? (ISO 8601) | null = ยังไม่ยืนยัน · ตั้งเมื่อสมัครด้วยรหัสอีเมล, สมัครด้วย Google หรือผูก Google เข้าบัญชีเก่า (migration 005) |
 | needs_display_name | int 0/1 default 0 | 1 = บัญชีใหม่ที่ยังไม่ได้ตั้งชื่อที่แสดง (migration 005) |
+| tour_done_at | text? (ISO 8601) | null = ยังไม่เคยจบ/ข้ามทัวร์คอนโซล · เขียนโดย `POST /me/tour/done` ครั้งแรกเท่านั้น (migration 007) |
 | totp_secret | text? (เข้ารหัส) | บังคับเมื่อ role=admin |
 | avatar_color | text | |
 | locale | text default `th` | |
@@ -303,3 +304,90 @@ COMMIT;
 
 - `LEGACY_COLUMN_DEFAULTS.users` เพิ่ม `email_verified_at: null`, `needs_display_name: 0` → ไฟล์สำรองก่อน 005 กู้คืนได้ และผู้ใช้เดิมไม่เห็นหน้าตั้งชื่อ
 - `email_signups` ไม่อยู่ใน `RESTORE_TABLES` (คงรายการเดิม)
+
+## daily_visits: migration 006 (2026-12-13)
+
+spec: `docs/superpowers/specs/2026-12-13-owner-dashboard-design.md` ข้อ 6 · API: ส่วน "Dashboard เจ้าของระบบ" ใน api.md
+
+### ตาราง `daily_visits` (ตัวเลขรวมต่อวัน ไม่มีข้อมูลรายบุคคล)
+
+| คอลัมน์ | ชนิด | หมายเหตุ |
+|---|---|---|
+| day | TEXT PRIMARY KEY `CHECK (length(day) = 10)` | วันตามปฏิทินไทย (UTC+7) `YYYY-MM-DD` เป็นป้ายวันที่ ไม่ใช่ timestamp |
+| members | INTEGER NOT NULL DEFAULT 0 `CHECK (members >= 0)` | บัญชีที่ใช้งานในวันนั้น (ทุกบทบาท นับครั้งแรกของวันต่อบัญชี) |
+| trials | INTEGER NOT NULL DEFAULT 0 `CHECK (trials >= 0)` | session guest ที่สร้างสำเร็จในวันนั้น |
+| trial_signups | INTEGER NOT NULL DEFAULT 0 `CHECK (trial_signups >= 0)` | บัญชีใหม่ที่สร้างขณะมี session guest ที่ยังไม่หมด |
+
+- ไม่มี IP, user id, token · index = PK อย่างเดียว · เก็บถาวร
+- เขียนด้วยคำสั่งเดียว (ทั้งสองฐาน) ผ่าน `bumpDailyVisit(db, field, day)` ใน `src/db/visits.js`:
+  `INSERT INTO daily_visits (day, <field>) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET <field> = daily_visits.<field> + 1`
+  `field` ต้องอยู่ใน whitelist `members`, `trials`, `trial_signups`
+
+| ใครเขียน | คอลัมน์ | เมื่อ |
+|---|---|---|
+| `auth/sessions.js` `userForToken` | members | `UPDATE users SET last_seen_at … WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < <เที่ยงคืนไทยวันนี้ เป็น UTC>)` เปลี่ยน 1 แถว |
+| `POST /auth/trial` | trials | สร้าง session guest สำเร็จ |
+| `POST /auth/signup/complete`, Google callback (สร้างบัญชี) | trial_signups | มีคุกกี้ guest ที่ใช้ได้ |
+
+ใครอ่าน: `admin/dashboard.js` (dashboard + CSV)
+
+### index ใหม่บนตารางเดิม
+`audit_action_at ON audit_log (action, at)` สำหรับคิวรี dashboard (funnel, ล็อกอินล้มเหลว, เปลี่ยนบทบาท, กิจกรรมสำคัญ)
+
+### Postgres: `backend/migrations/postgres/006_daily_visits.sql` (ไฟล์ใหม่ ห้ามแก้ 001–005)
+
+```sql
+-- Owner dashboard (2026-12-13): per-day visit counters (Thai calendar day, totals only:
+-- no IP, user id or token) and an index for dashboard audit lookups. Safe to run again.
+BEGIN;
+SET LOCAL search_path = mbot2, pg_catalog;
+CREATE TABLE IF NOT EXISTS daily_visits (
+  day TEXT PRIMARY KEY CHECK (length(day) = 10),
+  members INTEGER NOT NULL DEFAULT 0 CHECK (members >= 0),
+  trials INTEGER NOT NULL DEFAULT 0 CHECK (trials >= 0),
+  trial_signups INTEGER NOT NULL DEFAULT 0 CHECK (trial_signups >= 0)
+);
+CREATE INDEX IF NOT EXISTS audit_action_at ON audit_log (action, at);
+ALTER TABLE daily_visits ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON daily_visits FROM PUBLIC;
+COMMIT;
+```
+- `assertSchemaCurrent` รายการที่ 3: ไม่มี `daily_visits.trials` → `ฐานข้อมูล Supabase ยังไม่มีตาราง daily_visits: ต้องรัน migration 006 ก่อน (backend/migrations/postgres/006_daily_visits.sql)`
+- จำนวนตารางใน schema = 22
+
+### SQLite: `src/db/schema.sql`
+- เพิ่ม `CREATE TABLE IF NOT EXISTS daily_visits (...)` นิยามเดียวกัน และ `CREATE INDEX IF NOT EXISTS audit_action_at ON audit_log(action, at);`
+- ไม่ต้องแก้ `additions` ใน `db/index.js`
+
+### ระบบสำรองข้อมูล
+- `RESTORE_TABLES` เพิ่ม `daily_visits` (ท้ายรายการ)
+- `NEW_MISSION_TABLES` เปลี่ยนชื่อเป็น `OPTIONAL_TABLES` และเพิ่ม `daily_visits` → ไฟล์สำรองก่อน 006 กู้คืนได้ (ตารางว่าง)
+
+## users.tour_done_at: migration 007 (2026-12-13)
+
+spec: `docs/superpowers/specs/2026-12-13-guest-trial-tour-design.md` ข้อ 6 · API: ส่วน "ลองใช้แบบ guest และทัวร์คอนโซล" ใน api.md
+
+| คอลัมน์ | ชนิด | ใครเขียน | ใครอ่าน |
+|---|---|---|---|
+| `users.tour_done_at` | TEXT null ได้ · แถวเดิม = null | `POST /me/tour/done` (ครั้งแรกเท่านั้น `WHERE tour_done_at IS NULL`) | `publicUser` → user object |
+
+### Postgres: `backend/migrations/postgres/007_tour_done.sql` (ไฟล์ใหม่ ห้ามแก้ 001–006)
+```sql
+-- Console tour (2026-12-13): remember when a member finished or skipped the tour. Safe to run again.
+BEGIN;
+SET LOCAL search_path = mbot2, pg_catalog;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS tour_done_at TEXT;
+COMMIT;
+```
+- `assertSchemaCurrent` รายการที่ 4: ไม่มี `users.tour_done_at` → `ฐานข้อมูล Supabase ยังไม่มีคอลัมน์ users.tour_done_at: ต้องรัน migration 007 ก่อน (backend/migrations/postgres/007_tour_done.sql)`
+
+### SQLite
+- `schema.sql`: `CREATE TABLE users` เพิ่ม `tour_done_at TEXT,` ก่อน `created_at`
+- `db/index.js` `additions.users` เพิ่ม `tour_done_at: 'TEXT'`
+
+### ระบบสำรองข้อมูล
+`LEGACY_COLUMN_DEFAULTS.users` เพิ่ม `tour_done_at: null`
+
+### session guest (ไม่อยู่ในฐานข้อมูล)
+- อยู่ใน `Map` ของ backend (`src/auth/trials.js`) key = sha256 ของ token · ค่า = เวลาหมดอายุเท่านั้น · หายเมื่อ restart
+- ไม่มีแถวใน `users` หรือ `sessions` · ไม่เก็บ IP/UA

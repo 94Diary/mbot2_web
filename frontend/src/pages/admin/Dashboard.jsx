@@ -1,27 +1,31 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { HealthStrip } from '../../features/admin/HealthStrip.jsx';
+import { VisitsChart } from '../../features/admin/VisitsChart.jsx';
 import { api } from '../../lib/api.js';
-import { RESULT, fmtRelative } from '../../lib/format.js';
+import { ROLE_LABEL } from '../../lib/auth.jsx';
+import { fmtDelta, fmtRelative } from '../../lib/format.js';
 import { useAsync } from '../../lib/useAsync.js';
 import { ErrorNotice, Icon, Notice, Pill, Segmented, Skeleton, Stat } from '../../ui/index.js';
 
-const SIM_TEXT = { idle: ['ไม่มีซิมรันอยู่', 'gray'], building: ['กำลัง build', 'orange'], launching: ['กำลังเปิดซิม', 'orange'], running: ['ซิมกำลังวิ่ง', 'go'], resetting: ['กำลังรีเซ็ต', 'orange'], stopping: ['กำลังหยุด', 'warn'] };
+const RANGES = [{ value: '7d', label: '7 วัน' }, { value: '30d', label: '30 วัน' }, { value: 'all', label: 'ทั้งหมด' }];
+const pct = (part, whole) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : '–');
 
-function Chart({ days }) {
-  const max = Math.max(1, ...days.map((d) => d.missions));
+function Hint({ children, delta }) {
+  return <>{children}{delta ? <><br />{delta}</> : null}</>;
+}
+
+function Funnel({ f }) {
+  const steps = [['Build', f.sim_builds], ['รันซิม', f.sim_starts], ['บันทึก', f.saved], ['ถึงเป้าหมายครบ', f.goal_ok]];
   return (
-    <div>
-      <div className="chart" role="img" aria-label={`ภารกิจต่อวัน ${days.length} วันล่าสุด สูงสุด ${max} ภารกิจ`}>
-        {days.map((d) => (
-          <div key={d.day} className="bar" title={`${d.day}: ${d.missions} ภารกิจ (ครบ ${d.ok})`} style={{ height: `${Math.max(2, (d.missions / max) * 100)}%`, opacity: d.missions ? 1 : 0.25 }}>
-            {d.ok ? <div className="ok" style={{ height: `${(d.ok / d.missions) * 100}%` }} /> : null}
-          </div>
-        ))}
-      </div>
-      <div className="row muted small" style={{ marginTop: 6 }}>
-        <span>{days[0]?.day}</span><span className="sp" /><span>{days.at(-1)?.day}</span>
-      </div>
-      <div className="legend" style={{ marginTop: 6 }}><span><span className="dot" style={{ color: 'var(--orange)' }} /> ทุกภารกิจ</span><span><span className="dot" style={{ color: 'var(--go)' }} /> ครบทุกตัว</span></div>
+    <div className="grid g4">
+      {steps.map(([name, n], i) => (
+        <div key={name}>
+          <div className="k">{name}</div>
+          <div className="H" style={{ fontSize: 24 }}>{n}</div>
+          <div className="muted small">{i === 0 ? '' : `${pct(n, steps[i - 1][1])} ของขั้นก่อน`}</div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -30,53 +34,67 @@ export function Dashboard() {
   const [range, setRange] = useState('7d');
   const d = useAsync((signal) => api(`/admin/dashboard?range=${range}`, { signal }), range);
   const data = d.data;
-  const sim = data?.sim ? SIM_TEXT[data.sim.state] ?? [data.sim.state, 'gray'] : null;
+  const k = data?.kpi;
+  const delta = (cur, prev) => fmtDelta(cur, prev);
+  const trialsCur = k?.visitors.current.trials ?? 0;
+  const failed = data?.security.failed_logins;
   return (
     <>
       <div className="page-head">
-        <div className="sp"><h1>Dashboard</h1><p className="sub">ภาพรวมการใช้งานเว็บและภารกิจ</p></div>
-        <Segmented label="ช่วงเวลา" value={range} onChange={setRange} options={[{ value: '7d', label: '7 วัน' }, { value: '30d', label: '30 วัน' }, { value: 'all', label: 'ทั้งหมด' }]} />
+        <div className="sp"><h1>Dashboard</h1><p className="sub">สุขภาพระบบ ความปลอดภัย และการใช้งาน</p></div>
+        <Segmented label="ช่วงเวลา" value={range} onChange={setRange} options={RANGES} />
+        <a className="btn sm" href={`/api/v1/admin/dashboard/export.csv?range=${range}`} download><Icon name="dl" size={16} />ส่งออก CSV</a>
       </div>
       <ErrorNotice error={d.error} onRetry={d.reload} />
-      {!data ? <div className="grid g4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} height={110} />)}</div> : (
+      {!data ? (
+        d.error ? null : <div className="col"><Skeleton height={56} /><div className="grid g4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} height={110} />)}</div></div>
+      ) : (
         <>
-          <div className="grid g4">
-            <Stat label="ผู้ใช้ทั้งหมด" value={data.kpi.users} />
-            <Stat label="ใช้งานใน 7 วัน" value={data.kpi.active_7d} />
-            <Stat label="คนอ่านบทเรียน" value={data.kpi.lesson_readers} hint={`ภารกิจสัปดาห์นี้ ${data.kpi.missions_week}`} />
-            <Stat label={`ภารกิจ (${range === 'all' ? 'ทั้งหมด' : range === '7d' ? '7 วัน' : '30 วัน'})`} value={data.kpi.missions_range}
-              hint={data.results.map((r) => `${RESULT[r.result].label} ${r.n}`).join(' · ') || 'ยังไม่มี'} />
+          <HealthStrip items={data.health} />
+          <section className="card pad col stack-m">
+            <h2>ต้องจัดการ</h2>
+            {data.todo.length ? data.todo.map((t) => (
+              <Link key={t.kind} to={t.link} className="row" style={{ color: 'var(--ink)', textDecoration: 'none', borderTop: '1px solid var(--line-2)', paddingTop: 10 }}>
+                <Icon name="warn" size={18} /><span className="sp">{t.text}</span>
+                <Pill tone={t.severity === 'bad' ? 'red' : 'warn'}>{t.severity === 'bad' ? 'เร่งด่วน' : 'ควรตรวจ'}</Pill><Icon name="arrow" size={16} />
+              </Link>
+            )) : <Notice tone="go">ไม่มีเรื่องค้าง</Notice>}
+          </section>
+          <div className="grid g4 stack-m">
+            <Stat label="คนเข้า (รวมรายวัน)" value={k.visitors.current.members + k.visitors.current.trials}
+              hint={<Hint delta={delta(k.visitors.current.members + trialsCur, k.visitors.previous && k.visitors.previous.members + k.visitors.previous.trials)}>สมาชิก {k.visitors.current.members} · guest {trialsCur}</Hint>} />
+            <Stat label="สมาชิกใหม่" value={k.new_members.current.count}
+              hint={<Hint delta={delta(k.new_members.current.count, k.new_members.previous?.count)} />} />
+            <Stat label="ภารกิจ" value={k.missions.current.count}
+              hint={<Hint delta={delta(k.missions.current.count, k.missions.previous?.count)}>สำเร็จ {pct(k.missions.current.ok, k.missions.current.count)}</Hint>} />
+            <Stat label="guest ที่สมัคร" value={k.trial_signups.current.count}
+              hint={<Hint delta={delta(k.trial_signups.current.count, k.trial_signups.previous?.count)}>{pct(k.trial_signups.current.count, trialsCur)} ของ guest</Hint>} />
           </div>
-          <div className="grid g2 stack-m" style={{ alignItems: 'start' }}>
-            <section className="card pad col"><h2>ภารกิจต่อวัน</h2><Chart days={data.per_day} /></section>
-            <section className="card pad col">
-              <h2>ต้องจัดการ</h2>
-              {data.todo.length ? data.todo.map((t) => (
-                <Link key={t.kind} to={t.link} className="row" style={{ color: 'var(--ink)', textDecoration: 'none', borderTop: '1px solid var(--line-2)', paddingTop: 10 }}>
-                  <Icon name="warn" size={18} /><span className="sp">{t.text}</span><Icon name="arrow" size={16} />
-                </Link>
-              )) : <Notice tone="go">ไม่มีเรื่องค้าง</Notice>}
-              <div className="row" style={{ borderTop: '1px solid var(--line-2)', paddingTop: 10 }}>
-                <span className="sp muted">ซิมบนเครื่องนี้</span><Pill tone={sim[1]}>{sim[0]}{data.sim.world ? ` · ${data.sim.world}` : ''}</Pill>
-              </div>
-            </section>
-          </div>
+          <section className="card pad col stack-m">
+            <h2>{range === 'all' ? 'คนเข้าต่อวัน (30 วันล่าสุด)' : 'คนเข้าต่อวัน'}</h2>
+            <VisitsChart days={data.per_day} trackingSince={data.tracking_since} />
+          </section>
+          <section className="card pad col stack-m">
+            <h2>ลำดับการใช้ซิม</h2>
+            <Funnel f={data.funnel} />
+          </section>
           <div className="grid g2 stack-m" style={{ alignItems: 'start' }}>
             <section className="card pad col">
-              <div className="row"><h2 className="sp">บทเรียนยอดนิยม</h2><Link to="/admin/lessons">จัดการบทเรียน</Link></div>
-              {data.lessons.length ? data.lessons.map((l) => (
-                <div key={l.slug} className="kv"><Link to={`/lessons/${l.slug}`}>{l.title}</Link><strong>{l.views} ครั้ง</strong></div>
-              )) : <p className="muted">ยังไม่มีคนอ่านในช่วงนี้</p>}
-              <h2 style={{ marginTop: 8 }}>สนามที่ใช้บ่อย</h2>
-              {data.worlds.length ? data.worlds.map((w) => (
-                <div key={w.world} className="kv"><span className="M">{w.world}</span><strong>{w.n} ภารกิจ</strong></div>
-              )) : <p className="muted">ยังไม่มีภารกิจในช่วงนี้</p>}
+              <h2>ความปลอดภัย</h2>
+              <div className="kv"><span>ล็อกอินล้มเหลว</span><strong>{failed.current}</strong></div>
+              {delta(failed.current, failed.previous) ? <p className="muted small">{delta(failed.current, failed.previous)}</p> : null}
+              <p className="muted small">24 ชม. ล่าสุด {failed.last_24h} (เกณฑ์ {failed.threshold_24h})</p>
+              <h2 style={{ marginTop: 8 }}>เปลี่ยนบทบาทล่าสุด</h2>
+              {data.security.role_changes.length ? data.security.role_changes.map((r) => (
+                <div key={r.id} className="kv"><span>{r.target_name ?? 'ผู้ใช้ที่ลบแล้ว'}: {ROLE_LABEL[r.from_role] ?? 'ไม่ทราบ'} → {ROLE_LABEL[r.to_role] ?? 'ไม่ทราบ'}
+                  <div className="small muted">{r.actor_name ?? 'ระบบ'} · {fmtRelative(r.at)}</div></span></div>
+              )) : <p className="muted">ยังไม่มีการเปลี่ยนบทบาท</p>}
             </section>
             <section className="card pad col">
               <div className="row"><h2 className="sp">กิจกรรมล่าสุด</h2><Link to="/admin/audit">ดูทั้งหมด</Link></div>
-              {data.recent.map((a) => (
-                <div key={a.id} className="kv"><span>{a.summary}<div className="small muted">{a.actor_name ?? 'ระบบ'} · {fmtRelative(a.at)}</div></span><Pill tone="gray">{a.action}</Pill></div>
-              ))}
+              {data.recent.length ? data.recent.map((a) => (
+                <div key={a.id} className="kv"><span>{a.summary}<div className="small muted">{a.actor_name ?? 'ระบบ'} · {fmtRelative(a.at)}</div></span><Pill tone="gray">{a.label}</Pill></div>
+              )) : <p className="muted">ยังไม่มีกิจกรรมสำคัญ</p>}
             </section>
           </div>
         </>

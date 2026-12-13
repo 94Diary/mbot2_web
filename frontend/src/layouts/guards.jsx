@@ -50,3 +50,16 @@ export function RequirePerm({ perm }) {
   }
   return <Outlet />;
 }
+
+/** คอนโซล: สมาชิกที่มี console.view หรือ guest (ข้อมูลตัวอย่าง) · API ยังตรวจสิทธิ์ทุกครั้ง */
+export function RequireConsole() {
+  const { user, loading, isTrial, trialExpired } = useAuth();
+  const location = useLocation();
+  if (loading) return <Loading />;
+  if (!user && isTrial) return <Outlet />;
+  if (!user) {
+    const from = location.pathname + location.search + location.hash;
+    return <Navigate to="/login" replace state={trialExpired ? { from, trialExpired: true } : { from }} />;
+  }
+  return <RequirePerm perm="console.view" />;
+}

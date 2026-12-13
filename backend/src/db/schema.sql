@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_color TEXT NOT NULL DEFAULT '#FF6B1A',
   email_verified_at TEXT,
   needs_display_name INTEGER NOT NULL DEFAULT 0 CHECK (needs_display_name IN (0, 1)),
+  tour_done_at TEXT,
   created_at TEXT NOT NULL,
   last_seen_at TEXT,
   deleted_at TEXT
@@ -135,6 +136,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
   user_agent TEXT
 );
 CREATE INDEX IF NOT EXISTS audit_at ON audit_log(at DESC);
+CREATE INDEX IF NOT EXISTS audit_action_at ON audit_log(action, at);
 
 CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
@@ -264,3 +266,11 @@ CREATE TABLE IF NOT EXISTS mission_phase_events (
 CREATE INDEX IF NOT EXISTS mission_routes_goal ON mission_routes(mission_id, goal_id);
 CREATE INDEX IF NOT EXISTS route_runs_route ON route_runs(mission_id, route_id, clock_type, result);
 CREATE INDEX IF NOT EXISTS mission_phase_events_order ON mission_phase_events(mission_id, at, id);
+
+-- Owner dashboard (migration 006): per-day visit counters, Thai calendar day, totals only.
+CREATE TABLE IF NOT EXISTS daily_visits (
+  day TEXT PRIMARY KEY CHECK (length(day) = 10),
+  members INTEGER NOT NULL DEFAULT 0 CHECK (members >= 0),
+  trials INTEGER NOT NULL DEFAULT 0 CHECK (trials >= 0),
+  trial_signups INTEGER NOT NULL DEFAULT 0 CHECK (trial_signups >= 0)
+);

@@ -11,7 +11,7 @@ import {
   createAnnouncement, deleteAnnouncement, listAnnouncements, updateAnnouncement,
 } from './announcements.js';
 import { activity, isRange as isActivityRange } from './activity.js';
-import { dashboard, isRange } from './dashboard.js';
+import { dashboard, dashboardCsv, isRange } from './dashboard.js';
 import {
   SUSPEND_DAYS, SUSPEND_REASONS, changeRole, createInvite, deleteUser, listInvites, listUsers, suspendUser,
   unsuspendUser, userDetail,
@@ -26,14 +26,21 @@ function pagerOr400(query) {
   return pager;
 }
 
-export function createAdminRouter({ db, runner }) {
+export function createAdminRouter({ db, runner, store, backupDir }) {
   const router = Router();
   router.use(requirePerm('admin.access'));
 
   router.get('/dashboard', requirePerm('dash.view'), async (req, res) => {
     const range = req.query.range ?? '7d';
     if (!isRange(range)) throw badRequest('ช่วงเวลาต้องเป็น 7d, 30d หรือ all');
-    res.json((await dashboard(db, range, runner?.state() ?? null)));
+    res.json(await dashboard(db, { range, store, runner, backupDir }));
+  });
+  router.get('/dashboard/export.csv', requirePerm('dash.view'), async (req, res) => {
+    const range = req.query.range ?? '7d';
+    if (!isRange(range)) throw badRequest('ช่วงเวลาต้องเป็น 7d, 30d หรือ all');
+    const { filename, body } = await dashboardCsv(db, { range });
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${filename}"` });
+    res.send(`\uFEFF${body}`);
   });
 
   // ผู้ใช้
@@ -92,7 +99,7 @@ export function createAdminRouter({ db, runner }) {
       SUM(CASE WHEN role = 'member' THEN 1 ELSE 0 END) AS member, SUM(CASE WHEN role = 'admin' AND is_owner = 0 THEN 1 ELSE 0 END) AS admin, SUM(CASE WHEN is_owner = 1 THEN 1 ELSE 0 END) AS owner
       FROM users WHERE status != 'deleted'`).get());
     res.json({
-      roles: ['guest', 'member', 'admin', 'owner'].map((key) => ({ key, count: counts[key] ?? null, permissions: ROLE_PERMISSIONS[key] })),
+      roles: ['guest', 'trial', 'member', 'admin', 'owner'].map((key) => ({ key, count: counts[key] ?? null, permissions: ROLE_PERMISSIONS[key] })),
       permissions: Object.entries(PERMISSION_LABELS).map(([key, label]) => ({ key, label })),
     });
   });

@@ -41,6 +41,12 @@ export async function assertSchemaCurrent(db) {
   if (!(await hasColumn(db, 'users', 'needs_display_name')) || !(await hasColumn(db, 'email_signups', 'token_hash'))) {
     throw new Error('ฐานข้อมูล Supabase ยังไม่มีส่วนของการสมัครด้วยอีเมล: ต้องรัน migration 005 ก่อน (backend/migrations/postgres/005_email_signup.sql)');
   }
+  if (!(await hasColumn(db, 'daily_visits', 'trials'))) {
+    throw new Error('ฐานข้อมูล Supabase ยังไม่มีตาราง daily_visits: ต้องรัน migration 006 ก่อน (backend/migrations/postgres/006_daily_visits.sql)');
+  }
+  if (!(await hasColumn(db, 'users', 'tour_done_at'))) {
+    throw new Error('ฐานข้อมูล Supabase ยังไม่มีคอลัมน์ users.tour_done_at: ต้องรัน migration 007 ก่อน (backend/migrations/postgres/007_tour_done.sql)');
+  }
 }
 
 export async function openPostgres(connectionString, { schema = 'mbot2' } = {}) {

@@ -47,6 +47,7 @@ export function openDb(path = ':memory:') {
     users: {
       email_verified_at: 'TEXT',
       needs_display_name: 'INTEGER NOT NULL DEFAULT 0 CHECK (needs_display_name IN (0, 1))',
+      tour_done_at: 'TEXT',
     },
     missions: {
       expected_goal_count: 'INTEGER NOT NULL DEFAULT 1 CHECK (expected_goal_count >= 1)',

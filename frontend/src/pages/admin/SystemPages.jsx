@@ -17,28 +17,25 @@ const bytes = (n) => {
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; }
   return `${v.toFixed(v < 10 && i ? 1 : 0)} ${units[i]}`;
 };
-const duration = (s) => (s < 3600 ? `${Math.floor(s / 60)} นาที` : s < 86400 ? `${Math.floor(s / 3600)} ชม.` : `${Math.floor(s / 86400)} วัน`);
-const SIM = { idle: 'ไม่มีซิมรันอยู่', building: 'กำลัง build', launching: 'กำลังเปิดซิม', running: 'ซิมกำลังวิ่ง', resetting: 'กำลังรีเซ็ต', stopping: 'กำลังหยุด' };
+const STATUS_WORD = { ok: ['ปกติ', 'go'], warn: ['ควรตรวจ', 'warn'], bad: ['มีปัญหา', 'red'] };
 
-function StatusCard({ name, ok, warn, text }) {
-  const tone = ok ? 'go' : warn ? 'warn' : 'red';
+function StatusCard({ name, status, text }) {
+  const [word, tone] = STATUS_WORD[status] ?? STATUS_WORD.warn;
   return (
     <div className="card pad col" style={{ gap: 6 }}>
-      <div className="row"><span className={`dot ${ok ? 'led' : ''}`} style={{ color: `var(--${tone === 'red' ? 'red-ink' : tone})` }} /><strong className="sp">{name}</strong>
-        <Pill tone={tone}>{ok ? 'ปกติ' : warn ? 'ควรตรวจ' : 'มีปัญหา'}</Pill></div>
+      <div className="row"><span className={`dot ${status === 'ok' ? 'led' : ''}`} style={{ color: `var(--${tone === 'red' ? 'red-ink' : tone})` }} /><strong className="sp">{name}</strong>
+        <Pill tone={tone}>{word}</Pill></div>
       <span className="muted M" style={{ fontSize: 12.5 }}>{text}</span>
     </div>
   );
 }
 
 export function SystemStatus() {
-  // tick = เวลาที่โหลดรอบล่าสุด · เปลี่ยนทุก 30 วินาที ทั้งสั่งโหลดใหม่และใช้คำนวณอายุ backup
+  // tick = เวลาที่โหลดรอบล่าสุด · เปลี่ยนทุก 30 วินาที
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => { const id = setInterval(() => setTick(Date.now()), 30000); return () => clearInterval(id); }, []);
   const s = useAsync((signal) => api('/admin/system', { signal }), tick);
   const d = s.data;
-  const backupAge = d?.backup ? (tick - new Date(d.backup.at).getTime()) / 3600000 : null;
-  const diskPct = d?.disk ? d.disk.free_bytes / d.disk.total_bytes : null;
   return (
     <>
       <div className="page-head"><div className="sp"><h1>สถานะระบบ</h1><p className="sub">เครื่องนี้ (เว็บ + ซิม) · เช็กทุก 30 วินาที</p></div>
@@ -47,13 +44,7 @@ export function SystemStatus() {
       {!d ? <div className="grid g3">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} height={96} />)}</div> : (
         <>
           <div className="grid g3">
-            <StatusCard name="เว็บเซิร์ฟเวอร์" ok text={`ทำงาน ${duration(d.server.uptime_s)} · Node ${d.server.node}`} />
-            <StatusCard name="ฐานข้อมูล" ok={d.database.ok} text={`SQLite · ${bytes(d.database.size_bytes)}`} />
-            <StatusCard name="ดิสก์" ok={diskPct === null || diskPct > 0.15} warn text={d.disk ? `ว่าง ${bytes(d.disk.free_bytes)} จาก ${bytes(d.disk.total_bytes)}` : 'อ่านไม่ได้'} />
-            <StatusCard name="ROS 2" ok={d.ros.ros_node_running} text={d.ros.ros_node_running ? (d.ros.team_state_fresh ? 'เชื่อมแล้ว · ได้ข้อมูลทีมสด' : 'เชื่อมแล้ว · ยังไม่มีข้อมูลทีม') : (d.ros.ros_error ?? 'ยังไม่เชื่อม')} />
-            <StatusCard name="ซิม" ok={!d.sim.error} warn text={`${SIM[d.sim.state]}${d.sim.world ? ` · ${d.sim.world}` : ''}${d.sim.error ? ` · ล่าสุดล้ม: ${d.sim.error.code}` : ''}`} />
-            <StatusCard name="สำรองข้อมูลล่าสุด" ok={backupAge !== null && backupAge < 26 && d.backup.ok} warn
-              text={d.backup ? `${fmtRelative(d.backup.at)} · ${d.backup.ok ? 'สำเร็จ' : 'ล้มเหลว'}` : 'ยังไม่เคยสำรอง'} />
+            {d.health.map((h) => <StatusCard key={h.key} name={h.label} status={h.status} text={h.text} />)}
           </div>
           <section className="card pad col">
             <div className="row"><h2 className="sp" style={{ fontSize: 18 }}>24 ชั่วโมงล่าสุด</h2><Link to="/admin/missions">ดูภารกิจทั้งหมด</Link></div>

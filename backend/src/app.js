@@ -4,6 +4,7 @@ import { WebSocketServer } from 'ws';
 import { createAdminRouter } from './admin/routes.js';
 import { activeAnnouncements } from './admin/announcements.js';
 import { attachUser, sessionToken } from './auth/middleware.js';
+import { createTrialStore } from './auth/trials.js';
 import { can } from './auth/permissions.js';
 import { createAuthRouter } from './auth/routes.js';
 import { createContactRouter } from './contact/routes.js';
@@ -49,6 +50,7 @@ export function createApp({
   mailer = null,
   simReset = new SimResetClient(),
   resetTimeouts,
+  trials = createTrialStore(),
 }) {
   if (!db) throw new Error('createApp needs a database');
   const saver = createMissionSaver({ db, recorder });
@@ -69,7 +71,7 @@ export function createApp({
   });
   api.use(originPolicy.middleware);
   api.use(express.json({ limit: '100kb' }));
-  api.use(attachUser(db));
+  api.use(attachUser(db, trials));
 
   api.get('/site', async (_req, res) => {
     const settings = await getSettings(db);
@@ -91,7 +93,7 @@ export function createApp({
     });
   });
   api.get('/announcements/active', async (req, res) => res.json({ items: await activeAnnouncements(db, req.user) }));
-  api.use(createAuthRouter(db, { sessionDays, cookieSecure, googleClient, mailer }));
+  api.use(createAuthRouter(db, { sessionDays, cookieSecure, googleClient, mailer, trials }));
   api.use(maintenanceGate(db));
   api.use(createContentRouter({ db }));
   api.use(createContactRouter({ db, ...(contactRateLimit ? { rateLimit: contactRateLimit } : {}) }));
@@ -99,7 +101,7 @@ export function createApp({
   api.use(createSimRouter({ db, service, listWorlds }));
   api.use(createMissionRouter({ db, recorder, saver }));
   api.use('/telemetry', createTelemetryRouter(store));
-  api.use('/admin', createAdminRouter({ db, runner }));
+  api.use('/admin', createAdminRouter({ db, runner, store, backupDir }));
   api.use((_req, res) => sendError(res, 404, 'NOT_FOUND', 'ไม่พบ API นี้'));
   api.use(errorHandler);
   app.use('/api/v1', api);
@@ -186,6 +188,7 @@ export function createApp({
     recorder,
     saver,
     simReset,
+    trials,
     service,
     broadcast,
     async close() {

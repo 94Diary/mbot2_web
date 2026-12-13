@@ -12,10 +12,12 @@ export const RESTORE_TABLES = [
   'users', 'suspensions', 'invites', 'missions', 'mission_goals', 'mission_routes', 'route_runs',
   'mission_phase_events', 'mission_robots', 'user_robot_prefs', 'announcements',
   'site_settings', 'lessons', 'lesson_progress', 'lesson_views', 'contact_messages',
+  'daily_visits',
 ];
-const NEW_MISSION_TABLES = new Set(['mission_goals', 'mission_routes', 'route_runs', 'mission_phase_events']);
+// Tables that older backups lack; restoring such a backup leaves them empty.
+const OPTIONAL_TABLES = new Set(['mission_goals', 'mission_routes', 'route_runs', 'mission_phase_events', 'daily_visits']);
 const LEGACY_COLUMN_DEFAULTS = {
-  users: { google_sub: null, email_verified_at: null, needs_display_name: 0 },
+  users: { google_sub: null, email_verified_at: null, needs_display_name: 0, tour_done_at: null },
   missions: { expected_goal_count: 1, current_phase: 'ENDED', exploration_completed_at: null, all_goals_found_at: null },
   mission_robots: { assigned_goal_id: null, reached_goal_id: null },
   mission_routes: { start_x: null, start_y: null },
@@ -126,7 +128,7 @@ async function readSnapshot(db, path) {
       if (!columns.length) throw new Error('live schema');
       const data = snapshot.tables[table];
       if (!data) {
-        if (!NEW_MISSION_TABLES.has(table)) throw new Error('missing table');
+        if (!OPTIONAL_TABLES.has(table)) throw new Error('missing table');
         normalized[table] = { columns, rows: [] };
         continue;
       }

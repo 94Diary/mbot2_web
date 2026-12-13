@@ -41,6 +41,19 @@ export const RESULT = {
   live: { label: 'กำลังทำ', tone: 'orange', color: 'var(--orange)' },
 };
 
+export function resultInfo(key) {
+  return RESULT[key] ?? { label: key ?? 'ไม่ทราบ', tone: 'gray', color: 'var(--ink-3)' };
+}
+
+/** เทียบช่วงนี้กับช่วงก่อน · null = ไม่ต้องแสดง */
+export function fmtDelta(current, previous) {
+  if (previous == null) return null;
+  if (previous === 0) return current === 0 ? 'เท่าเดิม' : 'ใหม่ (ช่วงก่อนไม่มี)';
+  const pct = Math.round(Math.abs((current - previous) / previous) * 100);
+  if (current === previous || pct === 0) return 'เท่าเดิม';
+  return `${current > previous ? '▲' : '▼'} ${pct}% จากช่วงก่อน`;
+}
+
 export const LOG_LEVEL = {
   info: { label: 'ข้อมูล', tone: 'gray' },
   ok: { label: 'สำเร็จ', tone: 'go' },

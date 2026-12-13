@@ -1,3 +1,4 @@
+import { csvLine } from '../csv.js';
 import { nowIso, pageResult } from './index.js';
 
 const SECRET_KEYS = /pass|token|secret|hash/i;
@@ -54,16 +55,11 @@ export async function listAudit(db, filter, pager) {
   return pageResult(items, total, pager);
 }
 
-function csvCell(value) {
-  const text = value === null || value === undefined ? '' : String(value);
-  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-}
-
 export async function auditCsv(db, filter) {
   const { sql, params } = where(filter);
   const rows = (await db.prepare(`${SELECT} ${sql} ORDER BY a.id DESC LIMIT 10000`).all(...params));
   const header = ['id', 'at', 'actor', 'action', 'target_type', 'target_id', 'summary', 'ip'];
-  const lines = rows.map((r) => [r.id, r.at, r.actor_name ?? 'system', r.action, r.target_type,
-    r.target_id, r.summary, r.ip].map(csvCell).join(','));
+  const lines = rows.map((r) => csvLine([r.id, r.at, r.actor_name ?? 'system', r.action, r.target_type,
+    r.target_id, r.summary, r.ip]));
   return [header.join(','), ...lines].join('\n');
 }

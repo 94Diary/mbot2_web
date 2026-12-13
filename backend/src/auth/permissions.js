@@ -1,6 +1,7 @@
 // ตารางสิทธิ์จาก docs/roles-permissions.md · guest = ไม่ได้ล็อกอิน
 // Public pages remain accessible; all robot telemetry and controls require login.
 const GUEST = [];
+const TRIAL = []; // guest session: the server grants nothing
 const MEMBER = ['console.view', 'console.stop', 'console.use', 'history.own'];
 const ADMIN = [
   ...MEMBER, 'admin.access', 'dash.view', 'content.edit', 'content.delete', 'announce.edit',
@@ -8,7 +9,7 @@ const ADMIN = [
 ];
 const OWNER = [...ADMIN, 'users.admins', 'users.role', 'security.edit', 'backup.restore', 'agent.release'];
 
-export const ROLE_PERMISSIONS = Object.freeze({ guest: GUEST, member: MEMBER, admin: ADMIN, owner: OWNER });
+export const ROLE_PERMISSIONS = Object.freeze({ guest: GUEST, trial: TRIAL, member: MEMBER, admin: ADMIN, owner: OWNER });
 
 export const PERMISSION_LABELS = Object.freeze({
   'console.view': 'ใช้คอนโซลกับหุ่นในเครื่อง',

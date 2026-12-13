@@ -12,8 +12,8 @@ const NEW_TABLES = new Set(['mission_goals', 'mission_routes', 'route_runs', 'mi
 const NEW_COLUMNS = {
   missions: new Set(['expected_goal_count', 'current_phase', 'exploration_completed_at', 'all_goals_found_at']),
   mission_robots: new Set(['assigned_goal_id', 'reached_goal_id']),
-  // Added by migrations 004 and 005; pre-goal backups also predate them.
-  users: new Set(['google_sub', 'email_verified_at', 'needs_display_name']),
+  // Added by migrations 004, 005 and 007; pre-goal backups also predate them.
+  users: new Set(['google_sub', 'email_verified_at', 'needs_display_name', 'tour_done_at']),
 };
 const quote = (name) => '"' + name.replaceAll('"', '""') + '"';
 
@@ -57,7 +57,7 @@ function fixture() {
 }
 
 function previousTables(raw) {
-  return Object.fromEntries(RESTORE_TABLES.filter((table) => !NEW_TABLES.has(table)).map((table) => {
+  return Object.fromEntries(RESTORE_TABLES.filter((table) => !NEW_TABLES.has(table) && table !== 'daily_visits').map((table) => {
     const columns = raw.prepare('PRAGMA table_info(' + quote(table) + ')').all()
       .map((c) => c.name).filter((column) => !NEW_COLUMNS[table]?.has(column));
     const rows = raw.prepare('SELECT ' + columns.map(quote).join(',') + ' FROM ' + quote(table)).all();
@@ -148,6 +148,48 @@ for (const provider of ['sqlite', 'logical']) {
     });
   }
 }
+
+for (const provider of ['sqlite', 'logical']) {
+  for (const format of ['sqlite', 'json']) {
+    test('pre-006 backup restores with an empty daily_visits (' + format + ' into ' + provider + ')', async () => {
+      const f = fixture();
+      try {
+        const id = format === 'sqlite' ? legacySqlite(f.raw, f.dir) : legacyJson(f.raw, f.dir);
+        f.raw.prepare('INSERT INTO daily_visits (day, members) VALUES (?, ?)').run('2026-12-13', 5);
+        const db = provider === 'logical' ? asyncLogicalDb(f.raw) : f.raw;
+        await restoreBackup(db, f.dir, id);
+        assert.equal(f.raw.prepare('SELECT COUNT(*) AS n FROM daily_visits').get().n, 0);
+        assert.equal(f.raw.prepare('SELECT display_name FROM users').get().display_name, 'original');
+      } finally { f.close(); }
+    });
+  }
+}
+
+for (const provider of ['sqlite', 'logical']) {
+  for (const format of ['sqlite', 'json']) {
+    test('pre-007 backup restores with tour_done_at null (' + format + ' into ' + provider + ')', async () => {
+      const f = fixture();
+      try {
+        const id = format === 'sqlite' ? legacySqlite(f.raw, f.dir) : legacyJson(f.raw, f.dir);
+        f.raw.prepare("UPDATE users SET tour_done_at = '2026-12-13T00:00:00.000Z'").run();
+        const db = provider === 'logical' ? asyncLogicalDb(f.raw) : f.raw;
+        await restoreBackup(db, f.dir, id);
+        assert.equal(f.raw.prepare('SELECT tour_done_at FROM users').get().tour_done_at, null);
+      } finally { f.close(); }
+    });
+  }
+}
+
+test('daily_visits is backed up and restored by current backups', async () => {
+  const f = fixture();
+  try {
+    f.raw.prepare('INSERT INTO daily_visits (day, members, trials) VALUES (?, ?, ?)').run('2026-12-13', 5, 2);
+    const backup = await createBackup(f.raw, f.dir);
+    f.raw.prepare('UPDATE daily_visits SET members = 99').run();
+    await restoreBackup(f.raw, f.dir, backup.id);
+    assert.equal(f.raw.prepare('SELECT members FROM daily_visits').get().members, 5);
+  } finally { f.close(); }
+});
 
 test('email_signups is never backed up or restored', () => {
   assert.equal(RESTORE_TABLES.includes('email_signups'), false);

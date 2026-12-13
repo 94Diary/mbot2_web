@@ -9,7 +9,7 @@ REST + JSON · prefix `/api/v1` · auth ด้วย session cookie (HttpOnly, S
 
 - รายการ: `GET …?page=1&page_size=10|20|30|50&q=&sort=` → `{ "items": [...], "total": 128, "page": 1, "page_size": 10 }`
 - ผิดพลาด: `{ "error": { "code": "VALIDATION", "message": "อีเมลไม่ถูกต้อง", "fields": { "email": "…" } } }`
-- รหัสที่ใช้: 400 VALIDATION / INVALID_CODE / CODE_EXPIRED / CODE_ATTEMPTS_EXCEEDED / SIGNUP_TOKEN_INVALID · 401 UNAUTHENTICATED / BAD_CREDENTIALS · 403 FORBIDDEN / SUSPENDED / REGISTRATION_CLOSED · 404 · 409 CONFLICT / LAST_OWNER / BUSY / NO_PASSWORD / EMAIL_TAKEN / NOT_RUNNING / NOT_ENDED / SAVING / NOTHING_TO_SAVE · 410 EMAIL_SIGNUP_REQUIRED · 423 LOCKED · 429 RATE_LIMITED / RESEND_TOO_SOON · 502 EMAIL_SEND_FAILED · 503 EMAIL_NOT_CONFIGURED / RESET_UNAVAILABLE
+- รหัสที่ใช้: 400 VALIDATION / INVALID_CODE / CODE_EXPIRED / CODE_ATTEMPTS_EXCEEDED / SIGNUP_TOKEN_INVALID · 401 UNAUTHENTICATED / BAD_CREDENTIALS · 403 FORBIDDEN / SUSPENDED / REGISTRATION_CLOSED / TRIAL_NOT_ALLOWED · 404 · 409 CONFLICT / LAST_OWNER / BUSY / NO_PASSWORD / EMAIL_TAKEN / NOT_RUNNING / NOT_ENDED / SAVING / NOTHING_TO_SAVE · 410 EMAIL_SIGNUP_REQUIRED · 423 LOCKED · 429 RATE_LIMITED / RESEND_TOO_SOON · 502 EMAIL_SEND_FAILED · 503 EMAIL_NOT_CONFIGURED / RESET_UNAVAILABLE
 - ทุก endpoint ที่เปลี่ยนข้อมูลในหลังบ้าน → เขียน audit_log
 
 ## Auth
@@ -25,9 +25,11 @@ REST + JSON · prefix `/api/v1` · auth ด้วย session cookie (HttpOnly, S
 | GET | /auth/google/callback | – | Google ส่งกลับมาที่นี่ · ตอบ 302 เสมอ |
 | POST | /auth/2fa | – | `{ code }` หลัง login สำหรับผู้ดูแล |
 | POST | /auth/logout | login | |
+| POST | /auth/trial | – | **ใหม่ 2026-12-13** · สร้าง session guest 2 ชม. → 201 `{ user: null, permissions: [], trial: { expires_at } }` + คุกกี้ `trial` (ดู "ลองใช้แบบ guest และทัวร์คอนโซล") |
+| DELETE | /auth/trial | – | **ใหม่ 2026-12-13** · ออกจากโหมด guest → 204 |
 | POST | /auth/forgot | – | ตอบ 200 ข้อความเดียวกันเสมอ · จำกัด 5 ครั้ง/ชม./IP |
 | POST | /auth/reset | – | `{ token, password }` · token 30 นาที ใช้ครั้งเดียว · สำเร็จ = revoke ทุก session |
-| GET | /me | – | `{ user, permissions }` (user = null สำหรับผู้เยี่ยมชม) · user มี `has_password` |
+| GET | /me | – | `{ user, permissions, trial }` (user = null สำหรับผู้เยี่ยมชมและ guest) · user มี `has_password`, `tour_done_at` · `trial` = `{ expires_at }` \| null |
 
 ## โปรไฟล์
 
@@ -39,6 +41,7 @@ REST + JSON · prefix `/api/v1` · auth ด้วย session cookie (HttpOnly, S
 | GET · DELETE | /me/sessions · /me/sessions/:id | login |
 | GET · POST · DELETE | /me/machines · /me/machines/:id | login — บันทึก/ยกเลิกเครื่องที่จับคู่ |
 | GET · PUT | /me/robot-prefs | history.own |
+| POST | /me/tour/done | login — **ใหม่ 2026-12-13** · บันทึกว่าเห็นทัวร์คอนโซลแล้ว → 200 `{ user, permissions }` |
 | GET · PUT | /me/notifications | login |
 | POST | /me/export | login — ส่งลิงก์ไฟล์ข้อมูลทางอีเมล |
 | DELETE | /me | login + password — soft delete 30 วัน |
@@ -75,8 +78,12 @@ REST + JSON · prefix `/api/v1` · auth ด้วย session cookie (HttpOnly, S
 
 | method | path | perm |
 |---|---|---|
-| GET | /admin/dashboard?range=7d\|30d\|all | dash.view |
-| GET | /admin/system | dash.view |
+| GET | /admin/dashboard?range=7d\|30d\|all | dash.view — **contract ใหม่ 2026-12-13** ดู "Dashboard เจ้าของระบบ" + **แก้ shape ใน "Dashboard รอบ 2"** |
+| GET | /admin/dashboard/export.csv?range=7d\|30d\|all | dash.view — **ใหม่ 2026-12-13** · รอบ 2 เพิ่มส่วนลำดับการใช้ซิม |
+| GET | /admin/dashboard/visits?unit=day\|month\|year&at= | dash.view — **ใหม่ รอบ 2** กราฟคนเข้าเจาะลง |
+| GET | /admin/dashboard/visits/export.csv?unit=&at= | dash.view — **ใหม่ รอบ 2** |
+| GET | /admin/sim-usage?range=&filter=&q=&page=&page_size= | data.view — **ใหม่ รอบ 2** การใช้ซิมรายคน (pager) |
+| GET | /admin/system | dash.view — เพิ่ม `health` (2026-12-13) |
 | GET | /admin/users?role=&status=&q=&page= | users.view |
 | PATCH | /admin/users/:id | users.edit (สมาชิก) / users.admins (ผู้ดูแล) |
 | POST | /admin/users/:id/suspend | users.edit / users.admins — `{ kind, reason_code, until, message, note, notify, force_logout }` |
@@ -96,8 +103,8 @@ REST + JSON · prefix `/api/v1` · auth ด้วย session cookie (HttpOnly, S
 | POST | /admin/backups | backup.run — สำรองทันที |
 | POST | /admin/backups/:id/test-restore | backup.run |
 | POST | /admin/backups/:id/restore | backup.restore — `{ confirm: "กู้คืน" }` · สำรองปัจจุบันก่อนอัตโนมัติ |
-| GET | /admin/audit?actor=&action=&from=&to=&q=&page= | audit.view |
-| GET | /admin/audit/export.csv | audit.view |
+| GET | /admin/audit?actor=&action=&group=&from=&to=&q=&page= | audit.view — รอบ 2 เพิ่ม `group` และฟิลด์ `label`, `group` ใน items |
+| GET | /admin/audit/export.csv | audit.view — รอบ 2 รับ `group` · header เพิ่ม `label` · จบบรรทัด `\r\n` |
 | GET | /admin/agent | settings.edit |
 | PATCH | /admin/agent | agent.release — min_version, install command |
 | POST | /admin/agent/releases | agent.release |
@@ -662,3 +669,224 @@ errors:
 |---|---|---|
 | `/maze_sim/reset` | `std_srvs/srv/Trigger` | เรียกด้วย request `{}` · อ่าน `success` (bool), `message` (string ตัดที่ 200 ตัว) |
 | `/maze_team/state` | `std_msgs/msg/String` JSON | subscribe เดิม · ใช้ `run_id` (string) ตัดสินว่ารีเซ็ตเสร็จ |
+
+## Dashboard เจ้าของระบบ (2026-12-13)
+
+spec: `docs/superpowers/specs/2026-12-13-owner-dashboard-design.md` · ถ้าขัดกับตารางด้านบน ให้ยึดส่วนนี้
+วัน (`day`, `period.*`) เป็นวันตามปฏิทินไทย UTC+7 รูปแบบ `YYYY-MM-DD` · เวลา (`at`) เป็น ISO 8601 UTC
+
+### GET /admin/dashboard?range=7d|30d|all
+perm: `admin.access` + `dash.view` · ค่าเริ่มต้น `7d` · ไม่มี pagination · `range` อื่น → 400 `VALIDATION`
+
+```json
+{
+  "range": "7d",
+  "period": { "from": "2026-12-07", "to": "2026-12-13", "previous_from": "2026-11-30", "previous_to": "2026-12-06" },
+  "health": [
+    { "key": "server", "label": "เซิร์ฟเวอร์", "status": "ok", "text": "ทำงาน 3 วัน · Node v22.12.0" },
+    { "key": "database", "label": "ฐานข้อมูล", "status": "ok", "text": "SQLite · 12 MB" },
+    { "key": "backup", "label": "สำรองข้อมูล", "status": "warn", "text": "ล่าสุด 30 ชม. ที่แล้ว (เกิน 26 ชม.)" },
+    { "key": "disk", "label": "ดิสก์", "status": "ok", "text": "ว่าง 40 GB จาก 250 GB (16%)" },
+    { "key": "ros", "label": "ROS", "status": "bad", "text": "ยังไม่เชื่อม" },
+    { "key": "sim", "label": "ซิม", "status": "ok", "text": "ไม่มีซิมรันอยู่" }
+  ],
+  "todo": [
+    { "kind": "failed_logins", "severity": "bad", "count": 23, "text": "ล็อกอินล้มเหลว 23 ครั้งใน 24 ชม. (เกณฑ์ 20)", "link": "/admin/audit" }
+  ],
+  "kpi": {
+    "visitors": { "current": { "members": 120, "trials": 45 }, "previous": { "members": 100, "trials": 30 } },
+    "new_members": { "current": { "count": 12 }, "previous": { "count": 9 } },
+    "missions": { "current": { "count": 80, "ok": 52 }, "previous": { "count": 70, "ok": 40 } },
+    "trial_signups": { "current": { "count": 5 }, "previous": { "count": 3 } }
+  },
+  "tracking_since": "2026-12-13",
+  "per_day": [ { "day": "2026-12-13", "members": 22, "trials": 9 } ],
+  "funnel": { "sim_builds": 10, "sim_starts": 95, "saved": 80, "goal_ok": 52 },
+  "security": {
+    "failed_logins": { "current": 31, "previous": 12, "last_24h": 23, "threshold_24h": 20 },
+    "role_changes": [ { "id": 812, "at": "2026-12-12T09:30:00.000Z", "actor_name": "ดั๊ก", "target_name": "นก", "from_role": "member", "to_role": "admin" } ]
+  },
+  "recent": [ { "id": 815, "at": "2026-12-13T02:10:00.000Z", "label": "ระงับบัญชี", "summary": "ระงับ นก · สแปม", "actor_name": "ดั๊ก" } ]
+}
+```
+
+| ฟิลด์ | กฎ |
+|---|---|
+| `period` | `range=all` → `from` = วันของ `users.created_at` เก่าสุด (ไม่มี = วันนี้) · `previous_from`, `previous_to` = null |
+| `health[]` | ครบ 6 รายการเสมอ เรียง `server, database, backup, disk, ros, sim` · `status ∈ ok, warn, bad` · เกณฑ์อยู่ใน spec ข้อ 4.1 (`system/health.js`) |
+| `todo[]` | `kind ∈ backup, disk, sim_failed, failed_logins, suspended, messages, owners, maintenance` (เรียงตามนี้ แสดงเฉพาะที่เข้าเงื่อนไข) · `severity ∈ warn, bad` · `count` มีเฉพาะ `failed_logins`, `suspended`, `messages` · `suspended` นับเฉพาะ `status = 'suspended'` |
+| `kpi.*.previous` | null เมื่อ `range=all` |
+| `kpi.visitors` | ผลรวมรายวันจาก `daily_visits` (ไม่ใช่คนไม่ซ้ำทั้งช่วง) |
+| `kpi.missions` | ไม่นับที่ลบ · `ok` = `result = 'ok'` · % คำนวณที่หน้าเว็บ |
+| `kpi.trial_signups` | บัญชีที่สร้างขณะมี session guest ที่ยังไม่หมด · อัตรา = `count / visitors.current.trials` คำนวณที่หน้าเว็บ |
+| `tracking_since` | วันแรกใน `daily_visits` · null = ยังไม่เคยนับ |
+| `per_day[]` | **ตัดออกในรอบ 2** · 7 / 30 / 30 (all) แถว ครบทุกวัน เรียงเก่า → ใหม่ · ไม่มีแถว = 0 |
+| `funnel` | **ตัดออกในรอบ 2 (แทนด้วย `sim_usage`)** · ช่วงนี้ · `saved`, `goal_ok` = `kpi.missions.current.count`, `.ok` |
+| `security.failed_logins` | **รอบ 2 ย้ายไป `failed_logins`** · `current`/`previous` ตาม range (previous null เมื่อ all) · `last_24h` ไม่ขึ้นกับ range · `threshold_24h` = 20 |
+| `security.role_changes[]` | **ตัดออกในรอบ 2 (อยู่ในแท็บความปลอดภัย)** · audit `role.change` 5 แถวล่าสุด · `from_role`/`to_role ∈ member, admin, owner, null` · ชื่อ null = ผู้ใช้ที่ลบแล้ว/ระบบ |
+| `recent[]` | **ตัดออกในรอบ 2 (แทนด้วย `activity`)** · 8 แถวล่าสุดของ action สำคัญ (รายการใน spec ข้อ 4.5) · **ไม่มีฟิลด์ `action`** ใช้ `label` ภาษาไทย · `actor_name` null = ระบบ |
+
+ฟิลด์ที่ **ถูกตัด** จาก response เดิม: `sim`, `lessons`, `worlds`, `lesson_completion`, `members_total`, `online`, `results`, `failed_logins` (ย้ายไป `security`), `kpi.users`, `kpi.active_7d`, `kpi.missions_range`, `kpi.missions_week`, `kpi.lesson_readers`, `per_day[].missions`, `per_day[].ok`
+
+errors: 400 `VALIDATION` · 401 `UNAUTHENTICATED` · 403 `FORBIDDEN` / `TRIAL_NOT_ALLOWED`
+
+### GET /admin/system (เพิ่มฟิลด์)
+ฟิลด์เดิมครบ + `health` (array เดียวกับ dashboard)
+
+### GET /admin/dashboard/export.csv?range=7d|30d|all
+perm: `admin.access` + `dash.view` · ไม่เขียน audit (อ่านอย่างเดียว)
+- `Content-Type: text/csv; charset=utf-8` · `Content-Disposition: attachment; filename="dashboard-<range>-<วันนี้ไทย YYYY-MM-DD>.csv"`
+- body = UTF-8 BOM + บรรทัดคั่นด้วย `\r\n`:
+  1. `ช่วงเวลา,<from> ถึง <to> (เวลาไทย)` (all: `ช่วงเวลา,ทั้งหมด ถึง <to> (เวลาไทย)`)
+  2. `เทียบกับ,<previous_from> ถึง <previous_to>` (all: `เทียบกับ,ไม่มี`)
+  3. บรรทัดว่าง
+  4. `ตัวชี้วัด,ช่วงนี้,ช่วงก่อน` แล้ว 7 แถวตามลำดับ: `สมาชิกที่เข้าใช้ (รวมรายวัน)`, `guest ที่เริ่มใช้`, `สมาชิกใหม่`, `ภารกิจที่บันทึก`, `ภารกิจที่ถึงเป้าหมายครบ`, `guest ที่สมัครระหว่างใช้`, `ล็อกอินล้มเหลว` (ช่วงก่อนว่างเมื่อ all)
+  5. บรรทัดว่าง
+  6. `วันที่,สมาชิกที่เข้าใช้,guest ที่เริ่มใช้,guest ที่สมัคร,สมาชิกใหม่,ภารกิจที่บันทึก,ภารกิจที่ถึงเป้าหมายครบ` แล้วแถวละวันจาก `from` ถึง `to` (ไม่เกิน 3660 แถว) · ทุกบรรทัดรวมบรรทัดสุดท้ายจบด้วย `\r\n`
+- กัน CSV injection: string ที่ขึ้นต้น `=` `+` `-` `@` แท็บ `\r` เติม `'` นำหน้า · มี `,` `"` `\r` `\n` ครอบด้วย `"` · number ไม่แตะ · ใช้กับ `/admin/audit/export.csv` ด้วย
+- errors: 400 `VALIDATION` · 401 · 403 `FORBIDDEN` / `TRIAL_NOT_ALLOWED`
+
+## Dashboard รอบ 2 (2026-12-13)
+
+spec: `docs/superpowers/specs/2026-12-13-dashboard-round2-design.md` (ข้อความไทยทุกจุดอยู่ใน spec ข้อ 6) · ถ้าขัดกับส่วน "Dashboard เจ้าของระบบ" ให้ยึดส่วนนี้
+ทุก endpoint อ่านอย่างเดียว ไม่เขียน audit · ต้อง `admin.access` + perm ที่ระบุ · errors ร่วม: 401 `UNAUTHENTICATED` · 403 `FORBIDDEN` / `TRIAL_NOT_ALLOWED` · ไม่มี migration
+
+### GET /admin/dashboard (shape รอบ 2) · `dash.view`
+- คงเดิม: `range, period, health, todo, kpi, tracking_since`
+- ตัด: `per_day`, `funnel`, `security`, `recent`
+- `todo[kind=failed_logins].link` = `/admin/audit?action=auth.failed`
+- ใหม่:
+```json
+{
+  "sim_usage": { "steps": [
+    { "key": "build", "people": 6, "count": 10 }, { "key": "start", "people": 18, "count": 95 },
+    { "key": "save", "people": 15, "count": 80 }, { "key": "goal", "people": 11, "count": 52 }
+  ] },
+  "failed_logins": { "current": 31, "previous": 12, "last_24h": 23, "threshold_24h": 20 },
+  "activity": {
+    "all":      { "total": 57, "link": "/admin/audit?group=important&from=2026-12-06T17:00:00.000Z", "items": [] },
+    "security": { "total": 33, "link": "/admin/audit?group=security&from=2026-12-06T17:00:00.000Z", "items": [
+      { "id": 902, "at": "2026-12-13T03:12:00.000Z", "first_at": "2026-12-13T03:01:00.000Z", "label": "เข้าสู่ระบบไม่สำเร็จ",
+        "summary": "เข้าสู่ระบบไม่สำเร็จ 5 ครั้ง · บัญชี so•••@gmail.com", "actor_name": null, "count": 5, "failed": true }
+    ] },
+    "users":    { "total": 20, "link": "/admin/audit?group=users&from=2026-12-06T17:00:00.000Z", "items": [] },
+    "system":   { "total": 4,  "link": "/admin/audit?group=system&from=2026-12-06T17:00:00.000Z", "items": [] }
+  }
+}
+```
+| ฟิลด์ | กฎ |
+|---|---|
+| `sim_usage.steps[]` | ครบ 4 เรียง `build, start, save, goal` · ช่วงนี้เท่านั้น · `people` = คนไม่ซ้ำ · `count` = ครั้ง (build/start จาก audit `sim.build`/`sim.start`, `actor_id` ไม่ null) หรือภารกิจ (save = ไม่ลบ, goal = `result='ok'`) · `save.count` = `kpi.missions.current.count`, `goal.count` = `kpi.missions.current.ok` |
+| `failed_logins` | ค่าเดียวกับ `security.failed_logins` ของรอบ 1 |
+| `activity.<tab>` | tab ∈ `all, security, users, system` ครบเสมอ · กรองตาม range |
+| `.total` | แถว audit ดิบของกลุ่มในช่วง (ไม่ยุบ) |
+| `.link` | `/admin/audit?group=<important\|security\|users\|system>` + `&from=<ISO เริ่มช่วง>` (ไม่มี `from` เมื่อ all) |
+| `.items[]` | ≤ 8 ใหม่ → เก่า หลังยุบล็อกอินล้มเหลวที่ติดกัน (บัญชีเดียวกันหรือ IP เดียวกัน) · **ไม่มี `action`, `ip`** · บัญชีในข้อความถูกปิดบัง (`so•••@gmail.com`) · `count ≥ 1` · `failed` true เฉพาะแถวล็อกอินล้มเหลว · `first_at` = แถวเก่าสุดของกลุ่ม · role.change summary = `เปลี่ยนบทบาท <ชื่อ>: <เดิม> → <ใหม่>` (ไทย) |
+
+กลุ่ม (ค่าคงที่ `backend/src/admin/actions.js`):
+- `security`: `auth.failed, auth.google_link, role.change, user.password, user.create_owner`
+- `users`: `user.register, user.suspend, user.ban, user.unsuspend, user.delete, invite.create`
+- `system`: `settings.update, backup.run, backup.test, backup.restore, lesson.trash, mission.delete`
+- `important` = รวม 3 กลุ่ม · ชื่อไทยทุก action อยู่ใน spec ข้อ 5.3 (ไม่รู้จัก = `อื่น ๆ`)
+
+### GET /admin/dashboard/visits?unit=day|month|year&at= · `dash.view`
+| unit | at | แท่ง |
+|---|---|---|
+| `day` (ค่าเริ่มต้น) | `YYYY-MM` (ค่าเริ่มต้น = เดือนนี้ ไทย) | ทุกวันของเดือน |
+| `month` | `YYYY` (ค่าเริ่มต้น = ปีนี้) | 12 เดือน |
+| `year` | ไม่ใช้ | ปีของ `tracking_since` (null = ปีนี้) ถึงปีนี้ |
+```json
+{
+  "unit": "day", "at": "2026-12", "tracking_since": "2026-12-05",
+  "prev_at": "2026-11", "next_at": null, "up": { "unit": "month", "at": "2026" },
+  "buckets": [ { "key": "2026-12-06", "members": 14, "trials": 3, "weekend": true, "before_tracking": false, "future": false } ],
+  "summary": { "total": 412, "counted_days": 9, "avg_per_day": 45.8, "max": { "key": "2026-12-11", "total": 61 },
+    "previous": { "at": "2026-11", "total": 0, "avg_per_day": null } }
+}
+```
+- `buckets` ครบทุกช่อง เก่า → ใหม่ · เดือน/ปี = **ผลรวมรายวัน** ของ `daily_visits` (ไม่ใช่คนไม่ซ้ำ)
+- `weekend` เฉพาะ unit=day (เสาร์/อาทิตย์ ไทย) · `before_tracking` = วันสุดท้ายของช่อง < `tracking_since` (หรือ tracking null) · `future` = วันแรกของช่อง > วันนี้
+- `prev_at` null เมื่อหน้าต่างก่อนอยู่ก่อนเริ่มนับทั้งหมดหรือ unit=year · `next_at` null เมื่อหน้าต่างนี้มีวันนี้หรือ unit=year · `up`: day → month, month → `{unit:"year", at:null}`, year → null
+- `summary.counted_days` = วันในหน้าต่างที่ ≥ tracking_since และ ≤ วันนี้ · `avg_per_day` = total / counted_days ปัด 1 ตำแหน่ง (null ถ้า 0) · `max` เท่ากันเอาช่องแรก (null ถ้า total 0) · `previous` null เมื่อ unit=year หรือก่อนเริ่มนับทั้งหมด
+- 400 `VALIDATION` `ช่วงเวลาไม่ถูกต้อง`: unit อื่น · at ผิดรูปแบบ · ปี < 2020 · หน้าต่างในอนาคต
+
+### GET /admin/dashboard/visits/export.csv?unit=&at= · `dash.view`
+params/validation เหมือนข้างบน · `filename="visits-<unit>-<at|all>.csv"` · UTF-8 BOM · `\r\n` ทุกบรรทัด
+1. `มุมมอง,<รายวันของเดือน YYYY-MM | รายเดือนของปี YYYY | รายปี>` 2. (month/year) `หมายเหตุ,รายเดือนและรายปีเป็นผลรวมของแต่ละวัน คนเดียวกันมาหลายวันนับหลายครั้ง` 3. บรรทัดว่าง 4. `ช่วง,สมาชิก,guest,รวม` + แถวละช่อง (ข้าม future · ก่อนเริ่มนับ = ค่าว่าง)
+
+### GET /admin/dashboard/export.csv (เพิ่มส่วน) · `dash.view`
+ต่อจากแถว `ล็อกอินล้มเหลว`: บรรทัดว่าง · `ลำดับการใช้ซิม,คน,จำนวน` · `เตรียมโค้ดหุ่น (Build),<p>,<n>` · `เปิดซิม,…` · `บันทึกผล,…` · `หุ่นถึงเป้าครบ,…` แล้วจึงเป็นส่วนรายวันเดิม
+
+### GET /admin/sim-usage?range=7d|30d|all&filter=&q=&page=&page_size= · `data.view`
+- `filter` ∈ `''`, `started_no_save` (starts > 0, saves = 0), `saved_no_goal` (saves > 0, goals = 0) · `q` ค้นชื่อ ≤ 80 ตัว · `page_size` 10/20/30/50 ค่าเริ่มต้น 20
+```json
+{
+  "range": "7d",
+  "period": { "from": "2026-12-07", "to": "2026-12-13", "previous_from": "2026-11-30", "previous_to": "2026-12-06" },
+  "steps": [ { "key": "build", "people": 6, "count": 10 }, { "key": "start", "people": 18, "count": 95 },
+             { "key": "save", "people": 15, "count": 80 }, { "key": "goal", "people": 11, "count": 52 } ],
+  "items": [ { "user_id": "u_8f2c", "display_name": "นก", "avatar_color": "#3b82f6", "builds": 2, "starts": 9, "saves": 0, "goals": 0, "last_at": "2026-12-13T04:20:00.000Z" } ],
+  "total": 18, "page": 1, "page_size": 20
+}
+```
+- `steps` = `sim_usage.steps` ของ dashboard ช่วงเดียวกัน (ไม่ขึ้นกับ filter/q) · items เรียง `last_at` ใหม่ → เก่า · ผู้ใช้ไม่พบ/`status='deleted'` → `display_name`, `avatar_color` null
+- 400 `VALIDATION` (range/filter/page_size)
+
+### GET /admin/audit, /admin/audit/export.csv (เพิ่ม) · `audit.view`
+- `group` ∈ `important, security, users, system` (AND กับตัวกรองเดิม) · อื่น → 400 `VALIDATION` `กลุ่มไม่ถูกต้อง`
+- items เพิ่ม `label` (ไทย, ไม่รู้จัก = `อื่น ๆ`) และ `group` (`security|users|system|null`)
+- CSV header `id,at,actor,action,label,target_type,target_id,summary,ip` · ทุกบรรทัดผ่าน `csvLine` จบ `\r\n`
+
+## ลองใช้แบบ guest และทัวร์คอนโซล (2026-12-13)
+
+spec: `docs/superpowers/specs/2026-12-13-guest-trial-tour-design.md` · บทบาท `trial` ใน roles-permissions.md
+guest ในส่วนนี้ = ผู้ทดลองใช้ (บทบาท `trial`) ไม่ใช่ผู้เยี่ยมชมที่ไม่ได้ล็อกอิน
+
+### POST /auth/trial
+perm: – · body ไม่อ่าน
+- 201 (สร้างใหม่) / 200 (คุกกี้ guest เดิมยังใช้ได้ คืนอันเดิม ไม่นับซ้ำ):
+  ```json
+  { "user": null, "permissions": [], "trial": { "expires_at": "2026-12-13T10:00:00.000Z" } }
+  ```
+- 201 มี `Set-Cookie: trial=<token>; Path=/; HttpOnly; SameSite=Lax; Max-Age=7200` (+ `; Secure` เมื่อ cookieSecure)
+- อายุ 2 ชม. นับจากตอนสร้าง ไม่ต่ออายุ · session อยู่ในหน่วยความจำ backend (restart = หาย)
+- สร้างสำเร็จ → `daily_visits.trials` +1 · ไม่เขียน audit
+
+| status | code | เมื่อ |
+|---|---|---|
+| 409 | CONFLICT | ล็อกอินอยู่แล้ว |
+| 429 | RATE_LIMITED | เกิน 5 ครั้ง/ชม./IP หรือ session guest พร้อมกันเกิน 1000 · มี `Retry-After` |
+| 503 | MAINTENANCE | โหมดปิดปรับปรุง |
+
+### DELETE /auth/trial
+perm: – → 204 + `Set-Cookie: trial=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
+
+### GET /me (เพิ่มฟิลด์ `trial`)
+```json
+{ "user": null, "permissions": [], "trial": { "expires_at": "2026-12-13T10:00:00.000Z" } }
+```
+`trial` = null เมื่อล็อกอินแล้ว ไม่มีคุกกี้ guest หรือหมดอายุ · response อื่นที่คืน `{ user, permissions }` ไม่มีฟิลด์นี้ (หน้าเว็บถือว่า null)
+
+### user object (เพิ่ม `tour_done_at`)
+`tour_done_at`: ISO 8601 UTC \| null · null = ยังไม่เคยจบหรือข้ามทัวร์คอนโซล
+
+### POST /me/tour/done
+perm: login · body ไม่อ่าน · rate limit 20 ครั้ง/15 นาที/ผู้ใช้ · ไม่เขียน audit
+- ตั้ง `tour_done_at` ครั้งแรกเท่านั้น (เรียกซ้ำไม่เปลี่ยนเวลา) → 200 `{ user, permissions }`
+- errors: 401 `UNAUTHENTICATED` · 403 `TRIAL_NOT_ALLOWED` · 429 `RATE_LIMITED`
+
+### guest เรียก endpoint ที่ต้องล็อกอินหรือมีสิทธิ์
+**ทุก endpoint** ที่มี `requirePerm`/`requireLogin` (รวม `/sim/*` ทุกตัว, `/mission/*`, `/missions*`, `/telemetry/*`, `/me/*` ยกเว้น `GET /me`, `PATCH /me`, `/lessons/:id/progress`, `/admin/*`) → 403
+```json
+{ "error": { "code": "TRIAL_NOT_ALLOWED", "message": "โหมด guest ทำสิ่งนี้ไม่ได้ สมัครสมาชิกเพื่อใช้งานจริง" } }
+```
+- ไม่มีคุกกี้ guest และไม่ได้ล็อกอิน → 401 `UNAUTHENTICATED` เหมือนเดิม
+- endpoint สาธารณะ (`/site`, `/lessons`, `/search`, `/contact`, `/consent`, `/announcements/active`) → guest = ผู้เยี่ยมชม
+- `WS /ws/telemetry` → ปฏิเสธ 401 (ไม่มีคุกกี้ `sid`) · คอนโซลโหมด guest ไม่ต่อ WS
+
+### guest สมัครหรือล็อกอิน
+- `POST /auth/signup/complete` สำเร็จ หรือ Google callback ที่สร้างบัญชีใหม่ ขณะมีคุกกี้ guest ที่ใช้ได้ → `daily_visits.trial_signups` +1
+- login/สมัคร/Google สำเร็จทุกแบบ → เพิกถอน session guest และส่ง `Set-Cookie: trial=; …; Max-Age=0` เพิ่ม (คุกกี้ `sid` ยังส่งตามเดิม)
+
+### GET /admin/roles
+`roles[].key` = `guest, trial, member, admin, owner` · `trial`: `count: null`, `permissions: []`
