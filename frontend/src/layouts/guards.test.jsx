@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { RequirePerm } from './guards.jsx';
+import { RequireConsole, RequirePerm } from './guards.jsx';
 
 const auth = vi.hoisted(() => ({ current: null }));
 vi.mock('../lib/auth.jsx', () => ({ useAuth: () => auth.current }));
@@ -12,6 +12,11 @@ function WelcomeProbe() {
   return <output data-testid="from">{location.state?.from}</output>;
 }
 
+function LoginProbe() {
+  const location = useLocation();
+  return <p>หน้าเข้าสู่ระบบ{location.state?.trialExpired ? ' หมดเวลา' : ''}</p>;
+}
+
 function renderAt(path) {
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -19,8 +24,11 @@ function renderAt(path) {
         <Route element={<RequirePerm perm="console.view" />}>
           <Route path="/console/history" element={<p>ประวัติ</p>} />
         </Route>
+ <Route element={<RequireConsole />}>
+          <Route path="/console/team" element={<p>คอนโซล</p>} />
+        </Route>
         <Route path="/welcome" element={<WelcomeProbe />} />
-        <Route path="/login" element={<p>หน้าเข้าสู่ระบบ</p>} />
+        <Route path="/login" element={<LoginProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -59,5 +67,27 @@ describe('RequirePerm and the display-name step', () => {
     auth.current = { loading: false, user: null, can: () => false };
     renderAt('/console/history');
     expect(screen.getByText('หน้าเข้าสู่ระบบ')).toBeTruthy();
+  });
+});
+
+describe('RequireConsole', () => {
+  it('lets a guest in', () => {
+    auth.current = { loading: false, user: null, isTrial: true, can: () => false };
+    renderAt('/console/team');
+    expect(screen.getByText('คอนโซล')).toBeTruthy();
+  });
+  it('sends anonymous to /login', () => {
+    auth.current = { loading: false, user: null, isTrial: false, can: () => false };
+    renderAt('/console/team');
+    expect(screen.getByText('หน้าเข้าสู่ระบบ')).toBeTruthy();
+  });
+  it('sends an expired guest to /login with trialExpired state', () => {
+    auth.current = { loading: false, user: null, isTrial: false, trialExpired: true, can: () => false };
+    renderAt('/console/team');
+    expect(screen.getByText('หน้าเข้าสู่ระบบ หมดเวลา')).toBeTruthy();
+  });
+  it('lets a member with console.view in', () => {
+    renderAt('/console/team');
+    expect(screen.getByText('คอนโซล')).toBeTruthy();
   });
 });

@@ -3,6 +3,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { Router } from 'express';
 import { nowIso, transaction } from '../db/index.js';
+import { bumpDailyVisit } from '../db/visits.js';
 import { writeAudit } from '../db/audit.js';
 import { getSettings } from '../db/settings.js';
 import { HttpError, badRequest } from '../http.js';
@@ -10,6 +11,7 @@ import { sessionToken } from './middleware.js';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, hashPassword, verifyPassword } from './passwords.js';
 import { permissionsFor } from './permissions.js';
 import { createSession, revokeSession, sessionCookie } from './sessions.js';
+import { endGuestSession } from './trials.js';
 import { codeMail, existingAccountMail } from './signupMail.js';
 import {
   deleteSignup, deleteSignupByToken, deleteStaleSignups, findSignup, findSignupByToken, markVerified,
@@ -55,7 +57,7 @@ const attemptsExceeded = () => new HttpError(400, 'CODE_ATTEMPTS_EXCEEDED', 'ใ
 const tokenInvalid = () => new HttpError(400, 'SIGNUP_TOKEN_INVALID', 'ขั้นตอนสมัครหมดอายุ เริ่มใหม่อีกครั้ง');
 const emailTaken = () => new HttpError(409, 'EMAIL_TAKEN', 'อีเมลนี้มีบัญชีแล้ว ไปที่หน้าเข้าสู่ระบบ');
 
-export function createSignupRouter(db, { mailer, rateLimit, sessionDays, cookieSecure }) {
+export function createSignupRouter(db, { mailer, rateLimit, sessionDays, cookieSecure, trials }) {
   const router = Router();
   // Compared against when no row exists so a missing row costs about the same time.
   const dummyHash = hashPassword(randomBytes(32).toString('base64url'));
@@ -177,7 +179,12 @@ export function createSignupRouter(db, { mailer, rateLimit, sessionDays, cookieS
     });
     await revokeSession(db, sessionToken(req));
     const session = await createSession(db, user.id, { ip: req.ip, userAgent: req.get('user-agent') ?? null, days: sessionDays });
-    res.set('Set-Cookie', sessionCookie(session, sessionDays, cookieSecure));
+    res.append('Set-Cookie', sessionCookie(session, sessionDays, cookieSecure));
+    if (req.trial) {
+      // A sign-up while a guest session is still alive counts as a conversion; the count never blocks the sign-up.
+      await bumpDailyVisit(db, 'trial_signups').catch((error) => console.error('Trial signup count failed:', error?.code || error?.name));
+      endGuestSession(req, res, trials, cookieSecure);
+    }
     return res.status(201).json({ user: publicUser(user), permissions: permissionsFor(user) });
   });
 

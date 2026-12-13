@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAuth } from './auth.jsx';
 import { TelemetryContext } from './telemetry.jsx';
+import { trialSample } from './trialSample.js';
 
 const MAX_LOGS = 1000;
 const MAX_LINES = 400;
@@ -19,17 +20,20 @@ const EMPTY_SNAPSHOT = {
  * the robot log, and the Terminal lines of the running command.
  */
 export function TelemetryProvider({ children }) {
-  const { user, can } = useAuth();
+  const { user, can, isTrial } = useAuth();
   const allowed = Boolean(user) && can('console.view');
+  const trial = !user && Boolean(isTrial);
   // เปลี่ยนผู้ใช้หรือสิทธิ์ = เริ่มสถานะใหม่หมด (ไม่ต้อง setState ใน effect เพื่อล้างของเก่า)
-  return <TelemetryStream key={`${user?.id ?? 'anon'}:${allowed}`} allowed={allowed}>{children}</TelemetryStream>;
+  return <TelemetryStream key={`${user?.id ?? 'anon'}:${allowed}:${trial}`} allowed={allowed} trial={trial}>{children}</TelemetryStream>;
 }
 
-function TelemetryStream({ allowed, children }) {
+function TelemetryStream({ allowed, trial, children }) {
   const { refresh } = useAuth();
+  // guest: ข้อมูลตัวอย่างนิ่ง สร้างครั้งเดียวตอน mount · ไม่เปิด WebSocket
+  const [sample] = useState(() => (trial ? trialSample() : null));
   const [connection, setConnection] = useState('connecting');
-  const [snapshot, setSnapshot] = useState(EMPTY_SNAPSHOT);
-  const [logs, setLogs] = useState([]);
+  const [snapshot, setSnapshot] = useState(sample ?? EMPTY_SNAPSHOT);
+  const [logs, setLogs] = useState(sample?.logs ?? []);
   const [lines, setLines] = useState([]);
   const [lastDataAt, setLastDataAt] = useState(null);
   // null = ยังไม่เคยเห็น snapshot (เพิ่งต่อ) จึงไม่ล้าง log ที่ได้จาก hello
@@ -91,7 +95,8 @@ function TelemetryStream({ allowed, children }) {
     };
   }, [allowed, refresh]);
 
-  const shown = allowed ? connection : 'ended';
-  const value = useMemo(() => ({ connection: shown, ...snapshot, logs, lines, lastDataAt }), [shown, snapshot, logs, lines, lastDataAt]);
+  const shown = allowed ? connection : trial ? 'trial' : 'ended';
+  const isSample = trial;
+  const value = useMemo(() => ({ connection: shown, sample: isSample, ...snapshot, logs, lines, lastDataAt }), [shown, isSample, snapshot, logs, lines, lastDataAt]);
   return <TelemetryContext.Provider value={value}>{children}</TelemetryContext.Provider>;
 }

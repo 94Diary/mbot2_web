@@ -7,14 +7,14 @@ import { AuthContext } from './auth.jsx';
  * สมัครสมาชิกมีทางเดียวคือ /auth/signup/* (docs/api.md › สมัครด้วยอีเมล) · /auth/register ปิดถาวรแล้ว
  */
 export function AuthProvider({ children }) {
-  const [state, setState] = useState({ loading: true, user: null, permissions: [] });
+  const [state, setState] = useState({ loading: true, user: null, permissions: [], trial: null, trialExpired: false });
 
   const version = useRef(0);
   const pending = useRef(null);
 
   const update = useCallback((me, expired = false) => {
     version.current++;
-    setState({ loading: false, user: me.user, permissions: me.permissions, expired });
+    setState({ loading: false, user: me.user, permissions: me.permissions, expired, trial: me.trial ?? null, trialExpired: false });
   }, []);
 
   const refresh = useCallback(() => {
@@ -28,6 +28,8 @@ export function AuthProvider({ children }) {
         user: me.user,
         permissions: me.permissions,
         expired: !me.user && Boolean(previous.user || previous.expired),
+        trial: me.trial ?? null,
+        trialExpired: !me.trial && Boolean(previous.trial || previous.trialExpired),
       }));
     }).catch(() => {
       if (checkedVersion === version.current) {
@@ -54,8 +56,30 @@ export function AuthProvider({ children }) {
     };
   }, [state.user, refresh]);
 
+  // guest หมดเวลา: ถามเซิร์ฟเวอร์อีกครั้งหลังหมดอายุ 1 วินาที (ไม่มี timer เมื่อไม่ใช่ guest)
+  const trialEnd = state.trial?.expires_at;
+  useEffect(() => {
+    if (!trialEnd) return undefined;
+    const wait = Math.max(0, new Date(trialEnd).getTime() - Date.now()) + 1000;
+    const id = setTimeout(refresh, wait);
+    return () => clearTimeout(id);
+  }, [trialEnd, refresh]);
+
   const value = useMemo(() => ({
     ...state,
+    isTrial: !state.user && Boolean(state.trial),
+    /** เข้าโหมด guest (POST /auth/trial) · ไม่มีบัญชี ไม่มีสิทธิ์ซิม */
+    async startTrial() {
+      update(await api('/auth/trial', { method: 'POST', body: {} }));
+    },
+    async endTrial() {
+      await api('/auth/trial', { method: 'DELETE' });
+      update({ user: null, permissions: [], trial: null });
+    },
+    /** จบ/ข้ามทัวร์ (สมาชิก) · POST /me/tour/done */
+    async markTourDone() {
+      update(await api('/me/tour/done', { method: 'POST' }));
+    },
     can: (key) => state.permissions.includes(key),
     isAdmin: state.permissions.includes('admin.access'),
     async login(email, password) {

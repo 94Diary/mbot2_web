@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmtDuration, fmtDateTime, trialLabel, END_REASON } from './format.js';
+import { fmtDuration, fmtDateTime, trialLabel, END_REASON, resultInfo, fmtDelta } from './format.js';
 
 describe('fmtDuration', () => {
   it('formats seconds as mm:ss', () => {
@@ -32,4 +32,31 @@ describe('trialLabel', () => {
     expect(trialLabel(undefined, undefined)).toBeNull();
   });
   it('names the reset end reason', () => expect(END_REASON.reset).toBe('กดรีเซ็ต'));
+});
+
+describe('resultInfo', () => {
+  it('knows results and falls back for unknown ones', () => {
+    expect(resultInfo('ok').label).toBe('ครบ');
+    expect(resultInfo('weird')).toEqual({ label: 'weird', tone: 'gray', color: 'var(--ink-3)' });
+    expect(resultInfo(null).label).toBe('ไม่ทราบ');
+  });
+});
+
+describe('fmtDelta', () => {
+  it('follows the spec rules', () => {
+    expect(fmtDelta(5, null)).toBeNull();
+    expect(fmtDelta(0, 0)).toBe('เท่าเดิม');
+    expect(fmtDelta(3, 0)).toBe('ใหม่ (ช่วงก่อนไม่มี)');
+    expect(fmtDelta(120, 100)).toBe('▲ 20% จากช่วงก่อน');
+    expect(fmtDelta(85, 100)).toBe('▼ 15% จากช่วงก่อน');
+    expect(fmtDelta(100, 100)).toBe('เท่าเดิม');
+  });
+});
+
+describe('fmtDelta with a custom comparison name', () => {
+  it('names the previous window', () => {
+    expect(fmtDelta(12, 10, 'เดือนก่อน')).toBe('▲ 20% จากเดือนก่อน');
+    expect(fmtDelta(3, 0, 'เดือนก่อน')).toBe('ใหม่ (เดือนก่อนไม่มี)');
+    expect(fmtDelta(12, 10)).toBe('▲ 20% จากช่วงก่อน');
+  });
 });

@@ -4,6 +4,7 @@ import { AuthShell } from '../features/auth/AuthShell.jsx';
 import { GoogleButton } from '../features/auth/GoogleButton.jsx';
 import { DisplayNameForm } from '../features/auth/DisplayNameForm.jsx';
 import { EmailSignup } from '../features/auth/EmailSignup.jsx';
+import { TrialEntry } from '../features/auth/TrialEntry.jsx';
 import { MIN_PASSWORD_LENGTH } from '../features/auth/passwordScore.js';
 import { validateLogin } from '../features/auth/validate.js';
 import { api } from '../lib/api.js';
@@ -180,6 +181,7 @@ export function Login({ admin = false }) {
           <p className="auth-foot">ไม่ใช่ผู้ดูแล? <Link to="/login">เข้าสู่ระบบสมาชิก</Link></p>
         ) : (
           <>
+            <TrialEntry />
             {site.registration === 'open' ? <p className="auth-foot">ยังไม่มีบัญชี? <Link to="/register">สมัครสมาชิก</Link></p> : null}
             <p className="auth-legal"><Link to="/admin/login">เข้าสู่ระบบผู้ดูแล</Link></p>
           </>
@@ -229,6 +231,7 @@ export function Register() {
               : <Button to="/contact" variant="primary" size="lg" className="auth-cta">ติดต่อผู้ดูแล</Button>}
           </>
         )}
+        <TrialEntry />
         <p className="auth-legal">
           การสมัครถือว่ายอมรับ <Link to="/terms">ข้อตกลงการใช้งาน</Link> และ <Link to="/privacy">นโยบายความเป็นส่วนตัว</Link>
         </p>

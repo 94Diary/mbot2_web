@@ -14,10 +14,33 @@ frontend ใช้ HTTP API และ session cookie ของแอปผ่า
 PostgreSQL adapter ตรวจ TLS ด้วย Supabase CA ใน src/db/certs/supabase-ca.crt
 .env และ connection string เป็นข้อมูลลับและต้องอยู่นอก Git
 
+## Migration
+
+ไฟล์ migration อยู่ใน backend/migrations/postgres/ ต้องรันครบทุกไฟล์ตามลำดับเลข
+
+| ไฟล์ | เพิ่มอะไร |
+|---|---|
+| 001_mbot2_schema.sql | schema mbot2 และตารางหลักทั้งหมด |
+| 002_mission_route_analytics.sql | ข้อมูลเส้นทางของภารกิจ |
+| 003_route_origins.sql | จุดเริ่มของเส้นทาง |
+| 004_google_login.sql | ล็อกอินด้วย Google |
+| 005_email_signup.sql | สมัครด้วยรหัสยืนยันทางอีเมล |
+| 006_daily_visits.sql | ตาราง daily_visits (ยอดคนเข้ารายวันของ dashboard) และ index ของ audit_log |
+| 007_tour_done.sql | คอลัมน์ users.tour_done_at (จำว่าสมาชิกดูทัวร์คอนโซลแล้ว) |
+
+วิธีรัน
+1. เปิด Supabase Dashboard → โปรเจกต์ → SQL Editor
+2. คัดลอกเนื้อหาไฟล์ที่ยังไม่ได้รันมาวาง แล้วกด Run ทีละไฟล์ตามลำดับเลข
+3. เปิด backend ใหม่
+
+ทุกไฟล์รันซ้ำได้โดยไม่พัง เพราะใช้ IF NOT EXISTS และไม่ลบข้อมูลเดิม
+ตอนเริ่ม backend จะตรวจว่าฐานข้อมูลมีตารางและคอลัมน์ครบ ถ้าขาดจะหยุดพร้อมบอกชื่อไฟล์ migration ที่ต้องรัน
+เช่น "ยังไม่มีตาราง daily_visits: ต้องรัน migration 006 ก่อน" เมื่อเจอข้อความนี้ให้รันไฟล์ที่ระบุ (และไฟล์ที่เลขมากกว่าที่ยังไม่ได้รัน)
+migration ใหม่ทุกไฟล์ต้องเพิ่มลงตารางนี้ด้วย
+
 ## ตารางและบัญชี
 
-โปรเจกต์ uyixggmwudfpssgxogah มี schema mbot2 และตาราง 20 ตารางจาก
-backend/migrations/postgres/001_mbot2_schema.sql ถึง 003_route_origins.sql แล้ว ทุกตารางเปิด RLS
+โปรเจกต์ uyixggmwudfpssgxogah ใช้ schema mbot2 และทุกตารางเปิด RLS
 ตารางอยู่ใน schema mbot2 จึงเลือก schema นี้ใน Supabase Table Editor
 
 บัญชีใช้แฮชรหัสผ่านและ session ของแอป สร้างเจ้าของระบบในฐานข้อมูลที่ตั้งไว้ด้วย:

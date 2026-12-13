@@ -25,7 +25,7 @@ test('login sets an HttpOnly session cookie; wrong password is 401', async () =>
 
 test('/me without a session is a guest', async () => {
   const res = await client(t.base).get('/api/v1/me');
-  assert.deepEqual(res.body, { user: null, permissions: [] });
+  assert.deepEqual(res.body, { user: null, permissions: [], trial: null });
 });
 
 test('logout revokes the session', async () => {

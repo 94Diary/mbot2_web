@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { nowIso } from '../db/index.js';
+import { bumpDailyVisit, thaiDay, thaiDayStartIso } from '../db/visits.js';
 import { findUserById, refreshStatus } from './users.js';
 
 export const SESSION_COOKIE = 'sid';
@@ -25,7 +26,20 @@ export async function userForToken(db, token) {
   if (!user || user.status !== 'active') return null;
   const now = nowIso();
   (await db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(now, session.id));
-  (await db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(now, user.id));
+  // Seen earlier today (per the row just loaded): only move last_seen_at forward. Otherwise this may be the first sighting
+  // of a Thai day: the conditional UPDATE decides, so concurrent requests count once and last_seen_at never moves back.
+  const day = thaiDay(now);
+  const dayStart = thaiDayStartIso(day);
+  const seenToday = user.last_seen_at != null && user.last_seen_at >= dayStart;
+  const moved = (await db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)')
+    .run(now, user.id, seenToday ? now : dayStart)).changes === 1;
+  if (moved && !seenToday) {
+    try {
+      await bumpDailyVisit(db, 'members', day);
+    } catch (error) {
+      console.error('Visit count failed:', error?.code || error?.name); // a lost count must never break authentication
+    }
+  }
   return user;
 }
 

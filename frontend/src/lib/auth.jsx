@@ -9,7 +9,7 @@ export function useAuth() {
   return value;
 }
 
-export const ROLE_LABEL = { member: 'สมาชิก', admin: 'ผู้ดูแล', owner: 'เจ้าของระบบ', guest: 'ผู้เยี่ยมชม' };
+export const ROLE_LABEL = { member: 'สมาชิก', admin: 'ผู้ดูแล', owner: 'เจ้าของระบบ', guest: 'ผู้เยี่ยมชม', trial: 'ผู้ทดลองใช้ (guest)' };
 
 export function roleOf(user) {
   if (!user) return 'guest';

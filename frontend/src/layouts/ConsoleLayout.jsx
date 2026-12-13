@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { ConsoleTour } from '../features/console/ConsoleTour.jsx';
 import { api } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { TelemetryProvider } from '../lib/TelemetryProvider.jsx';
 import { SIM_ACTIVE, useTelemetry } from '../lib/telemetry.jsx';
 import { useToast } from '../lib/toast.jsx';
+import { useSite } from '../lib/useSite.js';
 import { fmtTime } from '../lib/format.js';
 import { Banner, ConfirmModal, Icon, Pill } from '../ui/index.js';
 
@@ -17,6 +19,7 @@ const TABS = [
 
 function LinkStatus() {
   const { connection, health, sim } = useTelemetry();
+  if (connection === 'trial') return <Pill tone="blue"><span className="dot" />โหมด guest</Pill>;
   if (connection !== 'connected') return <Pill tone="red"><span className="dot" />เว็บหลุดจาก backend</Pill>;
   if (!health?.ros_node_running) return <Pill tone="warn"><span className="dot" />ROS 2 ยังไม่เชื่อม</Pill>;
   if (sim.state === 'running') return <Pill tone="go"><span className="dot led" />หุ่นออนไลน์ {sim.robots} ตัว</Pill>;
@@ -25,8 +28,26 @@ function LinkStatus() {
   return <Pill tone="gray"><span className="dot" />ไม่มีซิมรันอยู่</Pill>;
 }
 
+function TrialBanner() {
+  const { trial, endTrial } = useAuth();
+  const { site } = useSite();
+  const navigate = useNavigate();
+  const until = trial?.expires_at ? fmtTime(trial.expires_at).slice(0, 5) : '';
+  const leave = async () => {
+    try { await endTrial(); navigate('/'); } catch { navigate('/'); }
+  };
+  return (
+    <Banner tone="info" icon="user">
+      คุณกำลังใช้แบบ guest · หุ่น แผนที่ และ log เป็นข้อมูลตัวอย่าง · รันซิมและบันทึกไม่ได้ · หมดเวลา {until} น.
+      {site.registration === 'open' ? <> · <Link className="link" to="/register">สมัครสมาชิก</Link></> : null}
+      {' · '}<button type="button" className="link" onClick={leave}>ออกจากโหมด guest</button>
+    </Banner>
+  );
+}
+
 function ConsoleBanners() {
   const { connection, health, sim, lastDataAt } = useTelemetry();
+  if (connection === 'trial') return <TrialBanner />;
   if (connection === 'ended') {
     return <Banner tone="red" icon="lock">หมดเวลาเข้าสู่ระบบหรือบัญชีถูกระงับ · <a className="link" href="/login">เข้าสู่ระบบอีกครั้ง</a></Banner>;
   }
@@ -67,7 +88,7 @@ function StopAll() {
   };
   return (
     <>
-      <button type="button" className="estop" disabled={!active || connection !== 'connected' || !can('console.stop')} onClick={() => setConfirm(true)}>
+      <button type="button" className="estop" data-tour="stop-all" disabled={!active || connection !== 'connected' || !can('console.stop')} onClick={() => setConfirm(true)}>
         <Icon name="stop" /><span className="lbl">หยุดทุกตัว</span>
       </button>
       {confirm ? (
@@ -87,9 +108,10 @@ function ConsoleShell() {
         <span className="k">คอนโซลหุ่น</span>
         <span className="sp" />
         <LinkStatus />
+        <ConsoleTour />
       </div>
       <div className="conbody"><Outlet /></div>
-      <nav className="cnav" aria-label="เมนูคอนโซล">
+      <nav className="cnav" aria-label="เมนูคอนโซล" data-tour="nav">
         <div className="wrap">
           {TABS.map(([to, icon, label]) => (
             <NavLink key={to} to={to}><Icon name={icon} /><span className="lbl">{label}</span></NavLink>

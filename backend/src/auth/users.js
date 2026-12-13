@@ -20,6 +20,7 @@ export function publicUser(user) {
     has_password: user.password_hash != null,
     email_verified: user.email_verified_at != null,
     needs_display_name: Number(user.needs_display_name) === 1,
+    tour_done_at: user.tour_done_at ?? null,
   };
 }
 
@@ -54,6 +55,12 @@ export function toDisplayName(raw) {
 /** Prefill for new accounts: the part before `@` as a valid name, or "สมาชิก". */
 export function emailLocalPart(email) {
   return toDisplayName(String(email).trim().split('@')[0]) || 'สมาชิก';
+}
+
+/** Remembers the first time the console tour was finished or skipped; later calls change nothing. */
+export async function markTourDone(db, userId) {
+  await db.prepare('UPDATE users SET tour_done_at = ? WHERE id = ? AND tour_done_at IS NULL').run(nowIso(), userId);
+  return findUserById(db, userId);
 }
 
 export async function updateDisplayName(db, userId, name) {

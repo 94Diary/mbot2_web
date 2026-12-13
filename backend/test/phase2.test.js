@@ -132,7 +132,7 @@ test('contact form validates, ignores bots, rate-limits per IP, and reaches the 
   assert.equal((await a.del(`/api/v1/admin/messages/${id}`)).status, 204);
   const d = (await a.get('/api/v1/admin/dashboard')).body;
   assert.ok(d.todo.some((x) => x.kind === 'messages'));
-  assert.ok('lesson_readers' in d.kpi);
+  assert.equal(d.todo.find((x) => x.kind === 'messages').count, 5);
 });
 
 test('consent is recorded with the policy version; bad shapes are rejected', async () => {

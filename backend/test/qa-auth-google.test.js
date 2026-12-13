@@ -32,7 +32,7 @@ test('legacy SQLite rebuild keeps every users column byte-for-byte and FK/UNIQUE
     const schema = readFileSync(new URL('../src/db/schema.sql', import.meta.url), 'utf8');
     // Pre-004 users table: also without the migration 005 columns.
     const legacy = schema.replace(/password_hash TEXT,\s*google_sub TEXT UNIQUE,/, 'password_hash TEXT NOT NULL,')
-      .replace(/\s*email_verified_at TEXT,\s*needs_display_name INTEGER NOT NULL DEFAULT 0 CHECK \(needs_display_name IN \(0, 1\)\),/, '');
+      .replace(/\s*email_verified_at TEXT,\s*needs_display_name INTEGER NOT NULL DEFAULT 0 CHECK \(needs_display_name IN \(0, 1\)\),\s*tour_done_at TEXT,/, '');
     assert.doesNotMatch(legacy, /needs_display_name/);
     assert.notEqual(legacy, schema);
     const path = join(dir, 'legacy.db');

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { MazeMap } from '../../features/console/MazeMap.jsx';
 import { stateLabel } from '../../features/console/robotState.js';
 import { useAuth } from '../../lib/auth.jsx';
@@ -16,7 +16,6 @@ function RobotEditor({ ns }) {
   const [name, setName] = useState(info.display_name);
   const [color, setColor] = useState(info.color);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setName(info.display_name); setColor(info.color); }, [info.display_name, info.color]);
   const clash = NAMES.filter((other) => other !== ns && robot(other).color.toUpperCase() === color.toUpperCase());
 
   const submit = async () => {
@@ -56,7 +55,7 @@ function RobotEditor({ ns }) {
 export function Team() {
   const { robot } = useRobots();
   const { can } = useAuth();
-  const { map, mission } = useTelemetry();
+  const { map, mission, sample } = useTelemetry();
   const [ns, setNs] = useState('mbot1');
   const info = robot(ns);
   const pose = map.robots?.[ns];
@@ -65,6 +64,7 @@ export function Team() {
   return (
     <main className="wrap page">
       <div className="page-head"><div className="sp"><h1>หุ่นของทีม</h1><p className="sub">สถานะสดและการตั้งชื่อ/สีของแต่ละตัว</p></div></div>
+      {sample ? <Notice tone="blue">หุ่นในหน้านี้เป็นข้อมูลตัวอย่าง ไม่ใช่หุ่นจริง</Notice> : null}
       <div className="row wrapr">
         {NAMES.map((n) => (
           <Button key={n} size="sm" variant={n === ns ? 'primary' : 'default'} onClick={() => setNs(n)}>
@@ -80,7 +80,7 @@ export function Team() {
           <KeyValue label="ทิศที่หัน">{Number.isFinite(pose?.heading) ? `${Math.round((pose.heading * 180) / Math.PI)}°` : '—'}</KeyValue>
           <KeyValue label="แบตเตอรี่"><span className="muted">หุ่นยังไม่ส่งค่า</span></KeyValue>
           <KeyValue label="โหมด"><span className="muted">สำรวจ (สลับโหมดได้เมื่อหุ่นรองรับ)</span></KeyValue>
-          {can('history.own') ? <RobotEditor ns={ns} /> : null}
+          {can('history.own') ? <RobotEditor key={`${ns}:${info.display_name}:${info.color}`} ns={ns} /> : null}
         </div>
         <div className="card tight col"><h2 style={{ fontSize: 18 }}>ทางที่ {info.display_name} ผ่านรอบนี้</h2><MazeMap map={solo} live /></div>
       </div>

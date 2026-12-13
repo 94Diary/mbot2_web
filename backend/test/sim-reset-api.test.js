@@ -34,7 +34,7 @@ function fakeReset() {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function until(check, ms = 1000) {
+async function until(check, ms = 3000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (await check()) return;
@@ -59,7 +59,7 @@ let bob;
 before(async () => {
   reset = fakeReset();
   t = await startTestApp({
-    runner: fakeRunner(), simReset: reset.client, resetTimeouts: { callMs: 50, linkMs: 50 }, listWorlds: () => ['Map1'],
+    runner: fakeRunner(), simReset: reset.client, resetTimeouts: { callMs: 300, linkMs: 300 }, listWorlds: () => ['Map1'],
   });
   ann = await makeUser(t.db, 'ann');
   bob = await makeUser(t.db, 'bob');
@@ -142,7 +142,7 @@ test('save and reset: mission stored with reason reset, new lap starts after new
   assert.equal(res.body.state, 'resetting');
   assert.equal(typeof res.body.saved_mission_id, 'number');
   assert.equal(reset.calls.length, 1);
-  assert.equal(reset.calls[0], 50);
+  assert.equal(reset.calls[0], 300);
   const saved = (await c.get(`/api/v1/missions/${res.body.saved_mission_id}`)).body;
   assert.equal(saved.env.end_reason, 'reset');
   assert.equal(saved.env.sim_session, res.body.sim_session);

@@ -11,7 +11,10 @@ import {
   createAnnouncement, deleteAnnouncement, listAnnouncements, updateAnnouncement,
 } from './announcements.js';
 import { activity, isRange as isActivityRange } from './activity.js';
-import { dashboard, isRange } from './dashboard.js';
+import { GROUP_KEYS, actionsOf, groupOf, labelOf } from './actions.js';
+import { dashboard, dashboardCsv, isRange } from './dashboard.js';
+import { SIM_FILTERS, simUsagePeople } from './simUsage.js';
+import { parseVisitsQuery, visitsCsv, visitsView } from './visits.js';
 import {
   SUSPEND_DAYS, SUSPEND_REASONS, changeRole, createInvite, deleteUser, listInvites, listUsers, suspendUser,
   unsuspendUser, userDetail,
@@ -26,14 +29,37 @@ function pagerOr400(query) {
   return pager;
 }
 
-export function createAdminRouter({ db, runner }) {
+export function createAdminRouter({ db, runner, store, backupDir }) {
   const router = Router();
   router.use(requirePerm('admin.access'));
 
   router.get('/dashboard', requirePerm('dash.view'), async (req, res) => {
     const range = req.query.range ?? '7d';
     if (!isRange(range)) throw badRequest('ช่วงเวลาต้องเป็น 7d, 30d หรือ all');
-    res.json((await dashboard(db, range, runner?.state() ?? null)));
+    res.json(await dashboard(db, { range, store, runner, backupDir }));
+  });
+  router.get('/sim-usage', requirePerm('data.view'), async (req, res) => {
+    const range = req.query.range ?? '7d';
+    if (!isRange(range)) throw badRequest('ช่วงเวลาต้องเป็น 7d, 30d หรือ all');
+    const filter = req.query.filter ?? '';
+    if (!SIM_FILTERS.includes(filter)) throw badRequest('ตัวกรองไม่ถูกต้อง');
+    res.json(await simUsagePeople(db, { range, filter, q: req.query.q }, pagerOr400({ page_size: 20, ...req.query })));
+  });
+
+  router.get('/dashboard/visits', requirePerm('dash.view'), async (req, res) => {
+    res.json(await visitsView(db, parseVisitsQuery(req.query)));
+  });
+  router.get('/dashboard/visits/export.csv', requirePerm('dash.view'), async (req, res) => {
+    const { filename, body } = await visitsCsv(db, parseVisitsQuery(req.query));
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${filename}"` });
+    res.send(`\uFEFF${body}`);
+  });
+  router.get('/dashboard/export.csv', requirePerm('dash.view'), async (req, res) => {
+    const range = req.query.range ?? '7d';
+    if (!isRange(range)) throw badRequest('ช่วงเวลาต้องเป็น 7d, 30d หรือ all');
+    const { filename, body } = await dashboardCsv(db, { range });
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${filename}"` });
+    res.send(`\uFEFF${body}`);
   });
 
   // ผู้ใช้
@@ -92,7 +118,7 @@ export function createAdminRouter({ db, runner }) {
       SUM(CASE WHEN role = 'member' THEN 1 ELSE 0 END) AS member, SUM(CASE WHEN role = 'admin' AND is_owner = 0 THEN 1 ELSE 0 END) AS admin, SUM(CASE WHEN is_owner = 1 THEN 1 ELSE 0 END) AS owner
       FROM users WHERE status != 'deleted'`).get());
     res.json({
-      roles: ['guest', 'member', 'admin', 'owner'].map((key) => ({ key, count: counts[key] ?? null, permissions: ROLE_PERMISSIONS[key] })),
+      roles: ['guest', 'trial', 'member', 'admin', 'owner'].map((key) => ({ key, count: counts[key] ?? null, permissions: ROLE_PERMISSIONS[key] })),
       permissions: Object.entries(PERMISSION_LABELS).map(([key, label]) => ({ key, label })),
     });
   });
@@ -146,13 +172,18 @@ export function createAdminRouter({ db, runner }) {
   });
 
   // Audit log (อ่านอย่างเดียว)
-  const auditFilter = (q) => ({ actor: q.actor, action: q.action, q: q.q, from: q.from, to: q.to });
+  const auditFilter = (q) => {
+    if (q.group !== undefined && !GROUP_KEYS.includes(q.group)) throw badRequest('กลุ่มไม่ถูกต้อง');
+    return { actor: q.actor, action: q.action, q: q.q, from: q.from, to: q.to, actions: q.group ? actionsOf(q.group) : undefined };
+  };
   router.get('/audit', requirePerm('audit.view'), async (req, res) => {
-    res.json((await listAudit(db, auditFilter(req.query), pagerOr400(req.query))));
+    const page = await listAudit(db, auditFilter(req.query), pagerOr400(req.query));
+    res.json({ ...page, items: page.items.map((a) => ({ ...a, label: labelOf(a.action), group: groupOf(a.action) })) });
   });
   router.get('/audit/export.csv', requirePerm('audit.view'), async (req, res) => {
+    const body = await auditCsv(db, auditFilter(req.query));
     res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="audit-log.csv"' });
-    res.send(`﻿${(await auditCsv(db, auditFilter(req.query)))}`);
+    res.send(`\uFEFF${body}`);
   });
 
   return router;

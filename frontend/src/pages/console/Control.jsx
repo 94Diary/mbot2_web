@@ -7,7 +7,7 @@ import { RobotPicker } from '../../features/console/RobotPicker.jsx';
 import { robotNames } from '../../features/console/robotState.js';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../lib/auth.jsx';
-import { RESULT, fmtDuration, trialLabel } from '../../lib/format.js';
+import { resultInfo, fmtDuration, trialLabel } from '../../lib/format.js';
 import { useRobots } from '../../lib/robots.jsx';
 import { SIM_ACTIVE, useTelemetry } from '../../lib/telemetry.jsx';
 import { useToast } from '../../lib/toast.jsx';
@@ -23,7 +23,7 @@ function useNow(active) {
   return now;
 }
 
-function MissionHeader({ sim, mission }) {
+function MissionHeader({ sim, mission, sample }) {
   const { can } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
@@ -70,8 +70,8 @@ function MissionHeader({ sim, mission }) {
       setBusy(false);
     }
   };
-  const status = ended
-    ? <Pill tone={RESULT[mission.result]?.tone ?? 'gray'}>จบแล้ว · {RESULT[mission.result]?.label}</Pill>
+  const status = sample ? <Pill tone="blue">ข้อมูลตัวอย่าง · ไม่ใช่หุ่นจริง</Pill> : ended
+    ? <Pill tone={resultInfo(mission.result).tone}>จบแล้ว · {resultInfo(mission.result).label}</Pill>
     : resetting ? <Pill tone="blue"><span className="spin">↻</span>กำลังรีเซ็ต</Pill>
     : running ? <Pill tone="orange"><span className="dot led" />กำลังวิ่ง</Pill>
       : sim.state === 'stopping' ? <Pill tone="warn"><span className="spin">↻</span>กำลังหยุด</Pill>
@@ -130,7 +130,7 @@ function MissionHeader({ sim, mission }) {
             }}>บันทึก</Button>
           </>
         )}>
-          <p className="muted">ผล: {RESULT[mission.result]?.label} · ใช้เวลา {fmtDuration(elapsed)}</p>
+          <p className="muted">ผล: {resultInfo(mission.result).label} · ใช้เวลา {fmtDuration(elapsed)}</p>
           <TextInput label="ตั้งชื่อแผนที่ (ไม่บังคับ)" value={mapName} maxLength={60} onChange={(e) => setMapName(e.target.value)}
             hint="ตั้งชื่อไว้ถ้าอยากหาแผนที่รอบนี้ได้ง่ายในประวัติ" />
         </Modal>
@@ -140,7 +140,7 @@ function MissionHeader({ sim, mission }) {
 }
 
 export function Control() {
-  const { sim, mission, map, logs, connection } = useTelemetry();
+  const { sim, mission, map, logs, connection, sample } = useTelemetry();
   const { robot } = useRobots();
   const { can } = useAuth();
   const [focus, setFocus] = useState('all');
@@ -167,25 +167,25 @@ export function Control() {
   const focusName = focus === 'all' ? 'ทุกตัว' : robot(focus).display_name;
   return (
     <main className="wrap page">
-      {!can('console.use') ? <Notice tone="blue">บัญชีนี้ดูและสั่งหยุดได้ แต่บันทึกภารกิจขึ้นเว็บไม่ได้</Notice> : null}
-      <MissionHeader sim={sim} mission={mission} />
+      {!can('console.use') && !sample ? <Notice tone="blue">บัญชีนี้ดูและสั่งหยุดได้ แต่บันทึกภารกิจขึ้นเว็บไม่ได้</Notice> : null}
+      <MissionHeader sim={sim} mission={mission} sample={sample} />
       {sim.state === 'running' && sim.error?.code === 'RESET_FAILED' ? (
         <Notice tone="red">รีเซ็ตไม่สำเร็จ: {sim.error.message} · กดรีเซ็ตอีกครั้ง หรือจบภารกิจแล้วรันใหม่</Notice>
       ) : null}
       {sim.state === 'resetting' ? <Notice tone="blue">กำลังพาหุ่นกลับจุดเริ่ม…</Notice> : null}
-      <div className="col" style={{ gap: 8 }}>
+      <div className="col" style={{ gap: 8 }} data-tour="robots">
         <div className="k">เลือกหุ่นที่จะดู · กดการ์ดเพื่อสลับทั้งแผนที่และ log</div>
         <RobotPicker robots={robots} value={focus} onChange={setFocus} counts={counts} />
       </div>
       <div className="grid g2 stack-m" style={{ alignItems: 'start' }}>
-        <section className="card tight col">
-          <div className="row wrapr"><h2 className="sp" style={{ fontSize: 18 }}>แผนที่ · {focusName}</h2>
+        <section className="card tight col" data-tour="map">
+          <div className="row wrapr"><h2 className="sp" style={{ fontSize: 18 }}>แผนที่ · {focusName}</h2>{sample ? <Pill tone="blue">ตัวอย่าง</Pill> : null}
             <span className="muted small">ทางแยก {map.junctions?.length ?? 0} · ทางตัน {map.dead_ends?.length ?? 0}</span></div>
           <MazeMap map={map} focus={focus} live={sim.state === 'running'} />
           <MapLegend />
         </section>
-        <section className="card tight col">
-          <div className="row wrapr"><h2 className="sp" style={{ fontSize: 18 }}>Log สด · {focusName}</h2>
+        <section className="card tight col" data-tour="log">
+          <div className="row wrapr"><h2 className="sp" style={{ fontSize: 18 }}>Log สด · {focusName}</h2>{sample ? <Pill tone="blue">ตัวอย่าง</Pill> : null}
             <span className="muted small">{shownLogs.length} รายการ</span></div>
           <LogList items={shownLogs} live />
         </section>

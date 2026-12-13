@@ -17,7 +17,7 @@ before(async () => {
 });
 after(() => t.close());
 
-const ADMIN_GETS = ['dashboard', 'users', 'roles', 'missions', 'announcements', 'settings', 'audit', 'invites', 'audit/export.csv'];
+const ADMIN_GETS = ['dashboard', 'users', 'roles', 'missions', 'announcements', 'settings', 'audit', 'invites', 'audit/export.csv', 'dashboard/export.csv'];
 
 test('members get 403 and guests 401 on every admin endpoint', async () => {
   const m = await loggedIn(t.base, member);
@@ -130,13 +130,13 @@ test('dashboard has KPIs, per-day series and a todo box', async () => {
   const a = await loggedIn(t.base, admin);
   assert.equal((await a.get('/api/v1/admin/dashboard?range=1y')).status, 400);
   const d = (await a.get('/api/v1/admin/dashboard?range=7d')).body;
-  assert.ok(d.kpi.users >= 4);
-  assert.equal(d.per_day.length, 7);
+  assert.ok(d.kpi.new_members.current.count >= 4);
+  assert.ok(!('per_day' in d) && !('funnel' in d));
   assert.ok(Array.isArray(d.todo));
-  assert.ok(Array.isArray(d.online) && Array.isArray(d.lesson_completion));
-  assert.equal(typeof d.funnel.sim_starts, 'number');
+  assert.ok(!('online' in d) && !('lesson_completion' in d));
+  assert.equal(d.sim_usage.steps.length, 4);
   const roles = (await a.get('/api/v1/admin/roles')).body;
-  assert.deepEqual(roles.roles.map((r) => r.key), ['guest', 'member', 'admin', 'owner']);
+  assert.deepEqual(roles.roles.map((r) => r.key), ['guest', 'trial', 'member', 'admin', 'owner']);
 });
 
 test('users list filters and pages', async () => {

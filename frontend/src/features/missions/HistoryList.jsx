@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { RESULT, dayKey, fmtDay, fmtDuration, fmtTime, trialLabel } from '../../lib/format.js';
+import { resultInfo, dayKey, fmtDay, fmtDuration, fmtTime, trialLabel } from '../../lib/format.js';
 import { Icon, Pill } from '../../ui/index.js';
 
 /** Long list grouped by day (pages-and-flows.md › ประวัติของฉัน). */
@@ -8,7 +8,7 @@ export function HistoryList({ items, showOwner = false, linkTo = (m) => `/consol
     <div className="hlist">
       {items.map((m, i) => {
         const header = i === 0 || dayKey(m.started_at) !== dayKey(items[i - 1].started_at) ? <div className="hday">{fmtDay(m.started_at)}</div> : null;
-        const result = RESULT[m.result];
+        const result = resultInfo(m.result);
         return (
           <div key={m.id} style={{ display: 'contents' }}>
             {header}

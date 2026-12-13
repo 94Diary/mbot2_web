@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { writeAudit } from '../db/audit.js';
 import { getSettings } from '../db/settings.js';
+import { bumpDailyVisit } from '../db/visits.js';
 import { parseCookies } from '../http.js';
 import {
   OAUTH_COOKIE, OAUTH_MAX_AGE_MS, clearedOAuthCookie, decodeOAuthCookie, decodeIdToken, encodeOAuthCookie,
@@ -11,6 +12,7 @@ import { sessionToken } from './middleware.js';
 import { safeNextPath } from './nextPath.js';
 import { can } from './permissions.js';
 import { createSession, revokeSession, sessionCookie } from './sessions.js';
+import { endGuestSession } from './trials.js';
 
 const WINDOW_MS = 900000;
 const LIMIT = 30;
@@ -19,7 +21,7 @@ const LIMIT = 30;
  * GET /auth/google/start and /auth/google/callback. Both always answer 302 (never JSON):
  * the browser arrives here by top-level navigation. `rateLimit` is the auth router's instance.
  */
-export function createGoogleRouter(db, { googleClient, rateLimit, sessionDays, cookieSecure }) {
+export function createGoogleRouter(db, { googleClient, rateLimit, sessionDays, cookieSecure, trials }) {
   const router = Router();
   const go = (res, location) => res.status(302).location(location).end();
   const loginPath = (entry) => (entry === 'admin' ? '/admin/login' : '/login');
@@ -85,6 +87,12 @@ export function createGoogleRouter(db, { googleClient, rateLimit, sessionDays, c
       await revokeSession(db, sessionToken(req));
       const token = await createSession(db, user.id, { ip: req.ip, userAgent: req.get('user-agent') ?? null, days: sessionDays });
       res.append('Set-Cookie', sessionCookie(token, sessionDays, cookieSecure));
+      if (req.trial) {
+        if (result.created) {
+          await bumpDailyVisit(db, 'trial_signups').catch((error) => console.error('Trial signup count failed:', error?.code || error?.name));
+        }
+        endGuestSession(req, res, trials, cookieSecure);
+      }
       if (entry === 'admin') return go(res, can(user, 'admin.access') ? safeNextPath(saved.next, true) : '/admin/login');
       return go(res, safeNextPath(saved.next, false));
     } catch (error) {

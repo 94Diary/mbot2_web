@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { TrialGate } from '../../features/console/TrialGate.jsx';
 import { LogList } from '../../features/console/LogList.jsx';
 import { MapLegend, MazeMap } from '../../features/console/MazeMap.jsx';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../lib/auth.jsx';
-import { END_REASON, RESULT, fmtDateTime, fmtDuration, trialLabel } from '../../lib/format.js';
+import { END_REASON, resultInfo, fmtDateTime, fmtDuration, trialLabel } from '../../lib/format.js';
 import { useToast } from '../../lib/toast.jsx';
 import { useAsync } from '../../lib/useAsync.js';
 import {
@@ -21,6 +22,11 @@ function download(name, text, type) {
 const csvCell = (v) => (/[",\n]/.test(String(v ?? '')) ? `"${String(v).replaceAll('"', '""')}"` : String(v ?? ''));
 
 export function MissionDetail() {
+  const { isTrial } = useAuth();
+  return isTrial ? <TrialGate /> : <MissionDetailBody />;
+}
+
+function MissionDetailBody() {
   const { id } = useParams();
   const { user } = useAuth();
   const toast = useToast();
@@ -40,7 +46,7 @@ export function MissionDetail() {
   if (!m) return <main className="wrap page"><ErrorNotice error={mission.error} onRetry={mission.reload} /><Skeleton height={40} width="40%" /><Skeleton height={360} /></main>;
 
   const mine = m.user_id === user?.id;
-  const result = RESULT[m.result];
+  const result = resultInfo(m.result);
   const logs = focus === 'all' ? m.log : m.log.filter((l) => l.ns === focus);
   const pickOptions = [{ value: 'all', label: 'ทุกตัว' }, ...robots.map((r) => ({ value: r.robot_ns, label: r.display_name, dot: r.color }))];
 
@@ -85,7 +91,7 @@ export function MissionDetail() {
       {tab === 'summary' ? (
         <>
           <div className="grid g4">
-            <Stat label="ผล" value={result.label} tone={result.tone === 'red' ? 'red-ink' : result.tone} />
+            <Stat label="ผล" value={result.label} tone={{ red: 'red-ink', gray: 'ink-3' }[result.tone] ?? result.tone} />
             <Stat label="เวลา" value={fmtDuration(m.duration_s)} />
             <Stat label="ทางแยก" value={m.junction_count} />
             <Stat label="ทางตัน" value={m.dead_end_count} tone="red-ink" />

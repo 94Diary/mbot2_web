@@ -6,3 +6,4 @@ export {
 export { Field, TextInput, PasswordInput, Select, Textarea, Toggle, ToggleRow, Segmented, SearchBox } from './Form.jsx';
 export { Modal, Drawer, ConfirmModal } from './Overlay.jsx';
 export { Pager, PAGE_SIZES } from './Pager.jsx';
+export { Tour } from './Tour.jsx';

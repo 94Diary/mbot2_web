@@ -8,6 +8,7 @@ import { assertSchemaCurrent, openPostgres, postgresSql } from '../src/db/postgr
 import { createApp } from '../src/app.js';
 import { createUser } from '../src/auth/users.js';
 import { writeAudit } from '../src/db/audit.js';
+import { bumpDailyVisit } from '../src/db/visits.js';
 import { seedLessons } from '../src/content/seed.js';
 import { MissionRecorder } from '../src/missions/recorder.js';
 import { saveMission, getMission } from '../src/missions/repo.js';
@@ -31,8 +32,8 @@ test('Supabase integration uses a disposable schema', {
   try {
     const migrationDir = new URL('../migrations/postgres/', import.meta.url);
     const migrations = readdirSync(migrationDir).filter(name => name.endsWith('.sql')).sort();
-    assert.equal(migrations.at(-1), '005_email_signup.sql');
-    for (const name of migrations.slice(0, -1)) {
+    assert.equal(migrations.at(-1), '007_tour_done.sql');
+    for (const name of migrations.slice(0, -3)) {
       const migration = readFileSync(new URL(name, migrationDir), 'utf8');
       await admin.exec(migration.replace(/\bmbot2\b/g, schema));
     }
@@ -44,7 +45,22 @@ test('Supabase integration uses a disposable schema', {
     const migration005 = readFileSync(new URL('005_email_signup.sql', migrationDir), 'utf8').replace(/\bmbot2\b/g, schema);
     await admin.exec(migration005);
     await admin.exec(migration005);
+    // Before 006: the backend must refuse to start until daily_visits exists.
+    await assert.rejects(assertSchemaCurrent(db), /migration 006/);
+    const migration006 = readFileSync(new URL('006_daily_visits.sql', migrationDir), 'utf8').replace(/\bmbot2\b/g, schema);
+    await admin.exec(migration006);
+    await admin.exec(migration006);
+    // Before 007: the backend must refuse to start until users.tour_done_at exists; old users get null.
+    await assert.rejects(assertSchemaCurrent(db), /migration 007/);
+    const migration007 = readFileSync(new URL('007_tour_done.sql', migrationDir), 'utf8').replace(/\bmbot2\b/g, schema);
+    await admin.exec(migration007);
+    await admin.exec(migration007);
+    assert.equal((await db.prepare('SELECT tour_done_at FROM users WHERE email = ?').get('before005@test.local')).tour_done_at, null);
     await assertSchemaCurrent(db);
+    await bumpDailyVisit(db, 'members', '2026-12-13');
+    await bumpDailyVisit(db, 'members', '2026-12-13');
+    assert.equal((await db.prepare('SELECT members FROM daily_visits WHERE day = ?').get('2026-12-13')).members, 2);
+    await db.prepare('DELETE FROM daily_visits').run();
     const before005 = await db.prepare('SELECT needs_display_name, email_verified_at FROM users WHERE email = ?').get('before005@test.local');
     assert.equal(before005.needs_display_name, 0);
     assert.equal(before005.email_verified_at, null);
@@ -89,7 +105,7 @@ test('Supabase integration uses a disposable schema', {
     const c = client('http://127.0.0.1:' + app.server.address().port);
     assert.equal((await c.post('/api/v1/auth/login', { email: 'OWNER@test.local', password: 'correct-horse-9' })).status, 200);
     assert.equal((await c.get('/api/v1/me')).body.user.id, owner.id);
-    for (const path of ['/api/v1/site', '/api/v1/admin/dashboard', '/api/v1/admin/users',
+    for (const path of ['/api/v1/site', '/api/v1/admin/dashboard', '/api/v1/admin/dashboard?range=all', '/api/v1/admin/users',
       '/api/v1/admin/activity', '/api/v1/lessons', '/api/v1/missions', '/api/v1/admin/system']) {
       const response = await c.get(path);
       assert.equal(response.status, 200, path + ' failed');

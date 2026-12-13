@@ -221,9 +221,6 @@
   .abody { padding-left: 16px; padding-right: 16px; }
 }
 .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.chart { display: flex; align-items: flex-end; gap: 4px; height: 160px; padding-top: 10px; }
-.chart .bar { flex: 1; min-width: 4px; background: var(--orange); border-radius: 6px 6px 2px 2px; position: relative; }
-.chart .bar .ok { position: absolute; left: 0; right: 0; bottom: 0; background: var(--go); border-radius: inherit; }
 .permtable td.yes { color: var(--go); text-align: center; }
 .permtable td.no { color: var(--ink-4); text-align: center; }
 .permtable th.c { text-align: center; }
