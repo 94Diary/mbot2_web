@@ -125,6 +125,6 @@ cd frontend && npm run dev      # http://127.0.0.1:5173 proxy /api,/ws → :8000
 | Playwright | E2E | `e2e/*.spec.js` |
 
 **หนี้ lint ของโค้ดเดิม**
-- มี warning 18 จุด (ณ 2026-12-13) เป็นกฎ react-hooks และ react-refresh ที่ตั้งเป็น `warn` ไว้ใน `eslint.config.js`
+- มี warning 17 จุด (ณ 2026-12-13) เป็นกฎ react-hooks และ react-refresh ที่ตั้งเป็น `warn` ไว้ใน `eslint.config.js`
 - **ห้ามเพิ่ม warning ใหม่** แก้ไฟล์ไหนก็ให้แก้ warning ในไฟล์นั้นไปด้วย
 - เมื่อกฎไหนไม่เหลือ warning แล้ว ให้เปลี่ยนกฎนั้นกลับเป็น `error`

@@ -1,3 +1,4 @@
+import { labelOf } from '../admin/actions.js';
 import { csvLine } from '../csv.js';
 import { nowIso, pageResult } from './index.js';
 
@@ -32,6 +33,7 @@ function where(filter) {
   const clauses = [];
   const params = [];
   if (filter.actor) { clauses.push('a.actor_id = ?'); params.push(filter.actor); }
+  if (filter.actions?.length) { clauses.push(`a.action IN (${filter.actions.map(() => '?').join(', ')})`); params.push(...filter.actions); }
   if (filter.action) { clauses.push('a.action LIKE ?'); params.push(`${filter.action}%`); }
   if (filter.from) { clauses.push('a.at >= ?'); params.push(filter.from); }
   if (filter.to) { clauses.push('a.at <= ?'); params.push(filter.to); }
@@ -58,8 +60,8 @@ export async function listAudit(db, filter, pager) {
 export async function auditCsv(db, filter) {
   const { sql, params } = where(filter);
   const rows = (await db.prepare(`${SELECT} ${sql} ORDER BY a.id DESC LIMIT 10000`).all(...params));
-  const header = ['id', 'at', 'actor', 'action', 'target_type', 'target_id', 'summary', 'ip'];
-  const lines = rows.map((r) => csvLine([r.id, r.at, r.actor_name ?? 'system', r.action, r.target_type,
+  const header = ['id', 'at', 'actor', 'action', 'label', 'target_type', 'target_id', 'summary', 'ip'];
+  const lines = rows.map((r) => csvLine([r.id, r.at, r.actor_name ?? 'system', r.action, labelOf(r.action), r.target_type,
     r.target_id, r.summary, r.ip]));
-  return [header.join(','), ...lines].join('\n');
+  return `${[csvLine(header), ...lines].join('\r\n')}\r\n`;
 }

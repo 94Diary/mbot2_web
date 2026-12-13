@@ -125,10 +125,23 @@ table.t tr.clickable:hover td { background: var(--line-2); }
 .hs-name { font-weight: 600; font-size: 14px; }
 .hs-word { font-size: 13px; color: var(--ink-3); }
 @media (max-width: 640px) { .hstrip { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 12px; } }
-.chart .vbar { flex: 1; min-width: 4px; display: flex; flex-direction: column; border-radius: 6px 6px 2px 2px; overflow: hidden; }
-.chart .vbar > div { min-height: 2px; }
-.chart .vbar .vt { background: var(--orange); }
-.chart .vbar .vm { background: var(--blue); }
+.chart-scroll { overflow-x: auto; }
+@media (max-width: 640px) { .chart-wrap[data-unit='day'] { min-width: calc(var(--n) * 22px); } }
+.chart { display: flex; align-items: stretch; gap: 0; height: auto; padding-top: 32px; border-bottom: 1px solid var(--line); }
+.chart .vbar { flex: 1; min-width: 8px; display: flex; flex-direction: column; border: none; padding: 0 1px; background: none; border-radius: 6px; cursor: pointer; font: inherit; color: inherit; }
+.chart .vbar.future { cursor: default; }
+.chart .vbar .bars { height: 140px; display: flex; align-items: flex-end; gap: 1px; transition: opacity 0.15s; }
+.chart .vbar .vb { flex: 1; min-width: 3px; display: block; border-radius: 4px 4px 0 0; }
+.chart .vbar .tick-n { text-align: center; font-size: 13px; color: var(--ink-3); padding-top: 4px; }
+.chart .vbar.now .tick-n { color: var(--orange-ink); font-weight: 700; }
+.chart .vbar .tick-now { text-align: center; font-size: 13px; color: var(--orange-ink); min-height: 1.3em; white-space: nowrap; }
+.chart .vbar:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .chart .vbar .bars { transition: none; } }
+.legend-btn { display: inline-flex; align-items: center; gap: 6px; background: none; border: 1px solid var(--line); border-radius: var(--r-pill); padding: 4px 12px; color: var(--ink-2); min-height: 32px; }
+.legend-btn[aria-pressed='true'] { border-color: var(--ink); color: var(--ink); font-weight: 600; }
+.chart-detail { min-height: 36px; align-items: center; font-weight: 600; }
+.visits-bar { align-items: center; gap: 8px; }
+.one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 /* guest clips */
 .clip { width: 100%; max-height: 360px; border-radius: var(--r-small); background: var(--raise); }
@@ -144,3 +157,9 @@ table.t tr.clickable:hover td { background: var(--line-2); }
 @media (prefers-reduced-motion: no-preference) {
   .tour-hole, .tour-pop { transition: top 200ms var(--ease-out), left 200ms var(--ease-out), width 200ms var(--ease-out), height 200ms var(--ease-out); }
 }
+
+/* dashboard รอบ 2 */
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 4px 16px; }
+.usage-step { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 2px; align-content: start; }
+.tabs-scroll { overflow-x: auto; flex-wrap: nowrap; }
+.tabs-scroll button { white-space: nowrap; }

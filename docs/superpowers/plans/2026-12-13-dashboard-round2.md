@@ -82,7 +82,7 @@ ui-builder:       Task 5 (format + labels) ─► Task 6 (กราฟ) ─┐  
 - [ ] **ขั้น 1: เทส** (ใช้ `now` คงที่ เช่น `Date.parse('2026-12-13T05:00:00Z')` และ seed `daily_visits` ตรง ๆ)
   - ไม่ส่งอะไร → `unit 'day'`, `at '2026-12'`, 31 ช่อง, `next_at null`, `up {unit:'month', at:'2026'}`
   - `2026-12-05` `weekend true` (เสาร์) · `2026-12-06` true (อาทิตย์) · `2026-12-07` false
-  - `tracking_since = '2026-12-05'` → ช่อง 1–4 `before_tracking true` · ช่อง 14–31 `future true` · `counted_days 9` · `avg_per_day` = total/9 ปัด 1 ตำแหน่ง
+  - `tracking_since = '2026-12-05'` → ช่อง 1–4 `before_tracking true` · ช่อง 14–31 `future true` · `counted_days 9` · `avg_per_day` = total/9 ปัด 2 ตำแหน่ง
   - `unit=month&at=2026` → 12 ช่อง key `2026-01…2026-12` ผลรวมถูก · `up {unit:'year', at:null}` · `weekend` false ทั้งหมด
   - `unit=year` → ช่องจากปีของ tracking_since ถึงปีนี้ · `prev_at/next_at/up/summary.previous` null
   - `unit=day&at=2026-01` → `prev_at '2025-12'` ถ้า tracking_since ≤ 2025-12-31 ไม่งั้น null · ก.พ. 2028 มี 29 ช่อง

@@ -52,3 +52,11 @@ describe('fmtDelta', () => {
     expect(fmtDelta(100, 100)).toBe('เท่าเดิม');
   });
 });
+
+describe('fmtDelta with a custom comparison name', () => {
+  it('names the previous window', () => {
+    expect(fmtDelta(12, 10, 'เดือนก่อน')).toBe('▲ 20% จากเดือนก่อน');
+    expect(fmtDelta(3, 0, 'เดือนก่อน')).toBe('ใหม่ (เดือนก่อนไม่มี)');
+    expect(fmtDelta(12, 10)).toBe('▲ 20% จากช่วงก่อน');
+  });
+});

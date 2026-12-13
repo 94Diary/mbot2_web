@@ -1,14 +1,15 @@
 import { Fragment, useEffect, useState } from 'react';
 import { api, query } from '../../lib/api.js';
-import { fmtDateTime } from '../../lib/format.js';
+import { fmtDateTime, fmtDayShort } from '../../lib/format.js';
 import { useAsync } from '../../lib/useAsync.js';
-import { Button, EmptyState, ErrorNotice, Pager, Pill, SearchBox, Select, Skeleton } from '../../ui/index.js';
+import { Button, EmptyState, ErrorNotice, Icon, Pager, Pill, SearchBox, Select, Skeleton } from '../../ui/index.js';
 import { useDebounced, useListParams } from '../../lib/listParams.js';
 
 const ACTIONS = [
   ['', 'ทุกการกระทำ'], ['user.', 'ผู้ใช้'], ['role.', 'บทบาท'], ['settings.', 'ตั้งค่า'], ['announce.', 'ประกาศ'],
-  ['sim.', 'ซิม'], ['mission.', 'ภารกิจ'], ['invite.', 'รหัสเชิญ'], ['auth.', 'เข้าสู่ระบบ'],
+  ['sim.', 'ซิม'], ['mission.', 'ภารกิจ'], ['invite.', 'รหัสเชิญ'], ['auth.', 'เข้าสู่ระบบ'], ['auth.failed', 'เข้าสู่ระบบไม่สำเร็จ'],
 ];
+const GROUPS = [['', 'ทุกกลุ่ม'], ['important', 'กิจกรรมสำคัญ'], ['security', 'ความปลอดภัย'], ['users', 'ผู้ใช้'], ['system', 'ระบบ']];
 
 function Json({ value }) {
   if (value === null || value === undefined) return <span className="muted">—</span>;
@@ -16,7 +17,7 @@ function Json({ value }) {
 }
 
 export function Audit() {
-  const [p, update] = useListParams({ q: '', action: '', page: 1, page_size: 20 });
+  const [p, update] = useListParams({ q: '', action: '', group: '', from: '', page: 1, page_size: 20 });
   const [search, setSearch] = useState(p.q);
   const q = useDebounced(search);
   useEffect(() => { if (q !== p.q) update({ q }); }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -27,11 +28,17 @@ export function Audit() {
     <>
       <div className="page-head">
         <div className="sp"><h1>Audit log</h1><p className="sub">ใคร ทำอะไร กับอะไร เมื่อไหร่ · ลบหรือแก้ไม่ได้</p></div>
-        <Button icon="dl" onClick={() => { window.location.href = `/api/v1/admin/audit/export.csv${query({ q: p.q, action: p.action })}`; }}>ส่งออก CSV</Button>
+        <Button icon="dl" onClick={() => { window.location.href = `/api/v1/admin/audit/export.csv${query({ q: p.q, action: p.action, group: p.group, from: p.from })}`; }}>ส่งออก CSV</Button>
       </div>
       <div className="toolbar">
         <SearchBox value={search} onChange={setSearch} placeholder="ค้นหาข้อความหรือชื่อผู้ทำ" />
         <div style={{ minWidth: 220 }}><Select label={null} aria-label="กรองการกระทำ" value={p.action} onChange={(e) => update({ action: e.target.value })} options={ACTIONS.map(([value, label]) => ({ value, label }))} /></div>
+        <div style={{ minWidth: 180 }}><Select label={null} aria-label="กลุ่ม" value={p.group} onChange={(e) => update({ group: e.target.value })} options={GROUPS.map(([value, label]) => ({ value, label }))} /></div>
+        {p.from ? (
+          <Pill tone="blue">ตั้งแต่ {fmtDayShort(p.from)}
+            <button type="button" className="link" aria-label="ล้างช่วงเวลา" onClick={() => update({ from: '' })}><Icon name="x" size={14} /></button>
+          </Pill>
+        ) : null}
       </div>
       <ErrorNotice error={list.error} onRetry={list.reload} />
       <section className="card">
@@ -48,7 +55,7 @@ export function Audit() {
                       onKeyDown={(e) => e.key === 'Enter' && setOpen(open === a.id ? null : a.id)}>
                       <td className="M small" style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(a.at)}</td>
                       <td>{a.actor_name ?? <span className="muted">ระบบ / ไม่ทราบ</span>}</td>
-                      <td><Pill tone={a.action === 'auth.failed' ? 'warn' : 'gray'}>{a.action}</Pill></td>
+                      <td><Pill tone={a.action === 'auth.failed' ? 'warn' : 'gray'}>{a.label}</Pill></td>
                       <td>{a.summary}</td>
                     </tr>
                     {open === a.id ? (

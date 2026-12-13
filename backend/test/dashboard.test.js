@@ -37,8 +37,8 @@ const ago = (ms) => new Date(Date.now() - ms).toISOString();
 test('a database with no rows answers zeros, six health items, no removed fields', async () => {
   const empty = openDb();
   const d = await dashboard(empty, { range: '7d', store: new TelemetryStore(), runner: new SimRunner({ wsPath: '/nonexistent' }), backupDir: '/nonexistent/backups' });
-  assert.deepEqual(Object.keys(d).sort(), ['funnel', 'health', 'kpi', 'per_day', 'period', 'range', 'recent', 'security', 'todo', 'tracking_since']);
-  for (const k of ['sim', 'lessons', 'worlds', 'lesson_completion', 'members_total', 'online', 'results', 'failed_logins']) assert.ok(!(k in d), k);
+  assert.deepEqual(Object.keys(d).sort(), ['activity', 'failed_logins', 'health', 'kpi', 'period', 'range', 'sim_usage', 'todo', 'tracking_since']);
+  for (const k of ['per_day', 'funnel', 'security', 'recent', 'sim', 'lessons', 'worlds', 'lesson_completion', 'members_total', 'online', 'results']) assert.ok(!(k in d), k);
   assert.deepEqual(d.kpi, {
     visitors: { current: { members: 0, trials: 0 }, previous: { members: 0, trials: 0 } },
     new_members: { current: { count: 0 }, previous: { count: 0 } },
@@ -46,12 +46,13 @@ test('a database with no rows answers zeros, six health items, no removed fields
     trial_signups: { current: { count: 0 }, previous: { count: 0 } },
   });
   assert.equal(d.tracking_since, null);
-  assert.equal(d.per_day.length, 7);
-  assert.ok(d.per_day.every((row) => row.members === 0 && row.trials === 0 && Object.keys(row).length === 3));
   assert.equal(d.health.length, 6);
-  assert.deepEqual(d.funnel, { sim_builds: 0, sim_starts: 0, saved: 0, goal_ok: 0 });
-  assert.deepEqual(d.security, { failed_logins: { current: 0, previous: 0, last_24h: 0, threshold_24h: 20 }, role_changes: [] });
-  assert.deepEqual(d.recent, []);
+  assert.deepEqual(d.sim_usage.steps, [
+    { key: 'build', people: 0, count: 0 }, { key: 'start', people: 0, count: 0 },
+    { key: 'save', people: 0, count: 0 }, { key: 'goal', people: 0, count: 0 }]);
+  assert.deepEqual(d.failed_logins, { current: 0, previous: 0, last_24h: 0, threshold_24h: 20 });
+  assert.deepEqual(Object.keys(d.activity), ['all', 'security', 'users', 'system']);
+  for (const tab of Object.values(d.activity)) assert.deepEqual([tab.total, tab.items], [0, []]);
   assert.equal((await dashboard(empty, { range: 'all', store: new TelemetryStore(), runner: new SimRunner({ wsPath: '/nonexistent' }), backupDir: '/x' })).period.from, thaiDay());
 });
 
@@ -59,7 +60,7 @@ test('dashboard answers 200 with the contract shape over HTTP', async () => {
   const res = await a.get(GET);
   assert.equal(res.status, 200);
   const d = res.body;
-  assert.deepEqual(Object.keys(d).sort(), ['funnel', 'health', 'kpi', 'per_day', 'period', 'range', 'recent', 'security', 'todo', 'tracking_since']);
+  assert.deepEqual(Object.keys(d).sort(), ['activity', 'failed_logins', 'health', 'kpi', 'period', 'range', 'sim_usage', 'todo', 'tracking_since']);
   assert.equal(d.range, '7d');
   const today = thaiDay();
   assert.deepEqual(d.period, { from: addDays(today, -6), to: today, previous_from: addDays(today, -13), previous_to: addDays(today, -7) });
@@ -69,20 +70,19 @@ test('dashboard answers 200 with the contract shape over HTTP', async () => {
   assert.equal(d.health.length, 6);
 });
 
-test('range=all has null previous everywhere and 30 chart days', async () => {
+test('range=all has null previous everywhere', async () => {
   const d = await get('?range=all');
   assert.equal(d.range, 'all');
   assert.equal(d.period.previous_from, null);
   assert.equal(d.period.previous_to, null);
   assert.equal(d.period.to, thaiDay());
   for (const key of ['visitors', 'new_members', 'missions', 'trial_signups']) assert.equal(d.kpi[key].previous, null, key);
-  assert.equal(d.security.failed_logins.previous, null);
-  assert.equal(d.per_day.length, 30);
+  assert.equal(d.failed_logins.previous, null);
+  assert.ok(!d.activity.all.link.includes('&from='));
 });
 
-test('range=30d has 30 chart days; bad ranges are 400', async () => {
+test('range=30d period; bad ranges are 400', async () => {
   const d = await get('?range=30d');
-  assert.equal(d.per_day.length, 30);
   assert.equal(d.period.from, addDays(thaiDay(), -29));
   const bad = await a.get(`${GET}?range=1y`);
   assert.equal(bad.status, 400);
@@ -110,16 +110,16 @@ test('failed login alert at 20 in 24h', async () => {
   for (let i = 0; i < 19; i += 1) await audit('auth.failed');
   let d = await get();
   assert.equal(d.todo.some((x) => x.kind === 'failed_logins'), false);
-  assert.equal(d.security.failed_logins.last_24h, 19);
+  assert.equal(d.failed_logins.last_24h, 19);
   await audit('auth.failed');
   d = await get();
   assert.deepEqual(d.todo.find((x) => x.kind === 'failed_logins'),
-    { kind: 'failed_logins', severity: 'bad', count: 20, text: 'ล็อกอินล้มเหลว 20 ครั้งใน 24 ชม. (เกณฑ์ 20)', link: '/admin/audit' });
+    { kind: 'failed_logins', severity: 'bad', count: 20, text: 'เข้าสู่ระบบไม่สำเร็จ 20 ครั้งใน 24 ชม. (มากผิดปกติ)', link: '/admin/audit?action=auth.failed' });
   // a row older than 24h is not counted in last_24h but still counts in the 7d range
   await t.db.prepare(`INSERT INTO audit_log (at, action, summary) VALUES (?, 'auth.failed', 'old')`).run(ago(25 * 3600000));
   d = await get();
-  assert.equal(d.security.failed_logins.last_24h, 20);
-  assert.equal(d.security.failed_logins.current, 21);
+  assert.equal(d.failed_logins.last_24h, 20);
+  assert.equal(d.failed_logins.current, 21);
 });
 
 test('failed login todo ignores the selected range', async () => {
@@ -170,9 +170,9 @@ test('kpi compares with the previous period', async () => {
   assert.deepEqual(d.kpi.visitors.previous, { members: 1, trials: 0 });
   assert.deepEqual(d.kpi.visitors.current, { members: 1, trials: 1 }); // members: the admin's own request
   assert.deepEqual(d.kpi.trial_signups.current, { count: 1 });
-  assert.deepEqual(d.funnel, { sim_builds: 0, sim_starts: 0, saved: 1, goal_ok: 1 });
+  assert.equal(d.sim_usage.steps[2].count, d.kpi.missions.current.count);
+  assert.equal(d.sim_usage.steps[3].count, d.kpi.missions.current.ok);
   assert.equal(d.tracking_since, addDays(today, -8));
-  assert.deepEqual(d.per_day.at(-1), { day: today, members: 1, trials: 1 });
   const all = await get('?range=all');
   assert.deepEqual(all.kpi.missions.current, { count: 2, ok: 1 });
 });
@@ -183,56 +183,112 @@ test('deleted missions are not counted', async () => {
   assert.deepEqual((await get()).kpi.missions.current, { count: 0, ok: 0 });
 });
 
-test('funnel counts sim builds and starts in the range', async () => {
-  await audit('sim.build');
-  await audit('sim.start');
-  await audit('sim.start');
-  assert.deepEqual((await get()).funnel, { sim_builds: 1, sim_starts: 2, saved: 0, goal_ok: 0 });
+const seedUsage = async () => {
+  const a1 = await makeUser(t.db, 'usera');
+  const b1 = await makeUser(t.db, 'userb');
+  for (let i = 0; i < 3; i += 1) await audit('sim.build', { actorId: a1.id });
+  for (let i = 0; i < 2; i += 1) await audit('sim.start', { actorId: b1.id });
+  await audit('sim.start'); // no actor: not a person
+  await mission(a1.id, ago(DAY), 'ok');
+  await mission(a1.id, ago(2 * DAY), 'stop');
+  await mission(a1.id, ago(DAY), 'ok');
+  await t.db.prepare('UPDATE missions SET deleted_at = ? WHERE id = 3').run(new Date().toISOString());
+  await mission(a1.id, ago(30 * DAY), 'ok'); // outside 7d
+  return { a1, b1 };
+};
+
+test('sim_usage counts people and times for every account', async () => {
+  await seedUsage();
+  const d = await get();
+  assert.deepEqual(d.sim_usage.steps, [
+    { key: 'build', people: 1, count: 3 }, { key: 'start', people: 1, count: 2 },
+    { key: 'save', people: 1, count: 2 }, { key: 'goal', people: 1, count: 1 }]);
+  assert.equal(d.sim_usage.steps[2].count, d.kpi.missions.current.count);
+  assert.equal(d.sim_usage.steps[3].count, d.kpi.missions.current.ok);
+  assert.equal((await get('?range=all')).sim_usage.steps[2].count, 3);
 });
 
-test('recent shows Thai labels and hides raw actions', async () => {
+test('sim_usage counts members, admins and owners alike', async () => {
+  await audit('sim.start', { actorId: owner.id });
+  await audit('sim.start', { actorId: admin.id });
+  await audit('sim.start', { actorId: member.id });
+  assert.deepEqual((await get()).sim_usage.steps[1], { key: 'start', people: 3, count: 3 });
+});
+
+test('failed login todo links to the filtered audit page', async () => {
+  for (let i = 0; i < 20; i += 1) await audit('auth.failed');
+  assert.equal((await get()).todo.find((x) => x.kind === 'failed_logins').link, '/admin/audit?action=auth.failed');
+});
+
+test('activity: tabs, collapsed failed logins, no IP, totals and links', async () => {
+  for (let i = 0; i < 6; i += 1) await audit('auth.failed', { summary: 'เข้าสู่ระบบไม่สำเร็จ (somchai@gmail.com)', ip: '203.0.113.9' });
   await audit('user.suspend', { actorId: admin.id, summary: 'ระงับ นก · สแปม' });
-  await audit('auth.failed', { summary: 'ล็อกอินล้มเหลว: someone@x.test' });
-  await audit('sim.start');
-  const { recent } = await get();
-  assert.equal(recent.length, 1);
-  assert.equal(recent[0].label, 'ระงับบัญชี');
-  assert.equal(recent[0].summary, 'ระงับ นก · สแปม');
-  assert.equal(recent[0].actor_name, 'admin');
-  assert.ok(!('action' in recent[0]));
-  assert.deepEqual(Object.keys(recent[0]).sort(), ['actor_name', 'at', 'id', 'label', 'summary']);
-  await audit('settings.update');
-  assert.equal((await get()).recent[0].actor_name, null);
+  await audit('settings.update', { actorId: admin.id });
+  await audit('sim.start', { actorId: admin.id });
+  await audit('mission.save');
+  const res = await a.get(GET);
+  assert.ok(!JSON.stringify(res.body).includes('203.0.113.9'));
+  const { activity } = res.body;
+  assert.deepEqual(Object.keys(activity), ['all', 'security', 'users', 'system']);
+  assert.equal(activity.security.total, 6);
+  assert.equal(activity.users.total, 1);
+  assert.equal(activity.system.total, 1);
+  assert.equal(activity.all.total, 8);
+  const row = activity.security.items[0];
+  assert.equal(activity.security.items.length, 1);
+  assert.equal(row.count, 6);
+  assert.equal(row.failed, true);
+  assert.equal(row.summary, 'เข้าสู่ระบบไม่สำเร็จ 6 ครั้ง · บัญชี so•••@gmail.com');
+  assert.deepEqual(Object.keys(row).sort(), ['actor_name', 'at', 'count', 'failed', 'first_at', 'id', 'label', 'summary']);
+  assert.equal(activity.users.items[0].label, 'ระงับบัญชี');
+  assert.equal(activity.users.items[0].actor_name, 'admin');
+  assert.ok(activity.all.items.length <= 8);
+  assert.ok(!activity.all.items.some((i) => i.label === 'เปิดซิม')); // sim.* is not an important action
+  assert.match(activity.security.link, /^\/admin\/audit\?group=security&from=\d{4}-\d{2}-\d{2}T17:00:00\.000Z$/);
+  assert.equal(activity.all.link.startsWith('/admin/audit?group=important&from='), true);
+  assert.ok(!(await get('?range=all')).activity.all.link.includes('from='));
 });
 
-test('recent keeps only the latest eight', async () => {
-  for (let i = 0; i < 10; i += 1) await audit('settings.update', { summary: `s${i}` });
-  const { recent } = await get();
-  assert.equal(recent.length, 8);
-  assert.equal(recent[0].summary, 's9');
+test('activity total matches the audit page opened from the link', async () => {
+  for (let i = 0; i < 4; i += 1) await audit('auth.failed', { summary: 'เข้าสู่ระบบไม่สำเร็จ (a@b.co)' });
+  await audit('role.change', { actorId: admin.id });
+  const d = await get();
+  for (const key of ['all', 'security', 'users', 'system']) {
+    const audited = await a.get(d.activity[key].link.replace('/admin/audit', '/api/v1/admin/audit'));
+    assert.equal(audited.status, 200);
+    assert.equal(audited.body.total, d.activity[key].total, key);
+  }
 });
 
-test('role changes show from/to roles', async () => {
+test('activity: only adjacent failures collapse and eight rows at most', async () => {
+  for (let i = 0; i < 3; i += 1) await audit('auth.failed', { summary: 'เข้าสู่ระบบไม่สำเร็จ (a@b.co)' });
+  await audit('settings.update', { actorId: admin.id });
+  await audit('auth.failed', { summary: 'เข้าสู่ระบบไม่สำเร็จ (a@b.co)' });
+  const { all, security } = (await get()).activity;
+  assert.deepEqual(all.items.map((i) => i.count), [1, 1, 3]); // the settings row in between splits the failures
+  assert.deepEqual(security.items.map((i) => i.count), [4]); // inside the security tab they are adjacent
+  for (let i = 0; i < 12; i += 1) await audit('settings.update', { actorId: admin.id, summary: `s${i}` });
+  assert.equal((await get()).activity.system.items.length, 8);
+  assert.equal((await get()).activity.system.total, 13);
+});
+
+test('activity: role change summary is Thai with the target name', async () => {
   const o = await loggedIn(t.base, owner);
-  const res = await o.post(`/api/v1/admin/users/${member.id}/role`, { role: 'admin', is_owner: false });
-  assert.equal(res.status, 200);
-  const { security, recent } = await get();
-  assert.equal(security.role_changes.length, 1);
-  assert.deepEqual({ ...security.role_changes[0], id: 0, at: '' },
-    { id: 0, at: '', actor_name: 'owner', target_name: 'member', from_role: 'member', to_role: 'admin' });
-  assert.equal(recent[0].label, 'เปลี่ยนบทบาท');
+  assert.equal((await o.post(`/api/v1/admin/users/${member.id}/role`, { role: 'admin', is_owner: false })).status, 200);
+  const row = (await get()).activity.security.items[0];
+  assert.equal(row.summary, 'เปลี่ยนบทบาท member: สมาชิก → ผู้ดูแล');
+  assert.equal(row.label, 'เปลี่ยนบทบาท');
+  assert.equal(row.actor_name, 'owner');
+  await t.db.prepare(`INSERT INTO audit_log (at, action, target_type, target_id, summary, before, after)
+    VALUES (?, 'role.change', 'user', 'gone', 'x', 'not json', '{"role":"member","is_owner":1}')`).run(new Date().toISOString());
+  assert.equal((await get()).activity.security.items[0].summary, 'เปลี่ยนบทบาท ผู้ใช้ที่ลบแล้ว: ไม่ทราบ → สมาชิก');
 });
 
-test('role changes with unreadable JSON give null roles; only five rows', async () => {
-  await t.db.prepare(`INSERT INTO audit_log (at, action, target_type, target_id, summary, before, after)
-    VALUES (?, 'role.change', 'user', 'gone', 'x', 'not json', '{"role":"member","is_owner":0}')`).run(new Date().toISOString());
-  let rows = (await get()).security.role_changes;
-  assert.equal(rows[0].from_role, null);
-  assert.equal(rows[0].to_role, 'member');
-  assert.equal(rows[0].target_name, null);
-  for (let i = 0; i < 6; i += 1) await audit('role.change', { targetId: member.id });
-  rows = (await get()).security.role_changes;
-  assert.equal(rows.length, 5);
+test('activity honours the range', async () => {
+  await t.db.prepare(`INSERT INTO audit_log (at, action, summary) VALUES (?, 'settings.update', 'old')`).run(ago(20 * DAY));
+  assert.equal((await get()).activity.system.total, 0);
+  assert.equal((await get('?range=30d')).activity.system.total, 1);
+  assert.equal((await get('?range=all')).activity.system.total, 1);
 });
 
 // ===== CSV =====
@@ -257,13 +313,16 @@ test('dashboard CSV has BOM, CRLF, headers and seven daily rows', async () => {
   assert.equal(lines[1], `เทียบกับ,${addDays(today, -13)} ถึง ${addDays(today, -7)}`);
   assert.equal(lines[2], '');
   assert.equal(lines[3], 'ตัวชี้วัด,ช่วงนี้,ช่วงก่อน');
-  assert.deepEqual(lines.slice(4, 11).map((l) => l.split(',')[0]), ['สมาชิกที่เข้าใช้ (รวมรายวัน)', 'guest ที่เริ่มใช้', 'สมาชิกใหม่',
-    'ภารกิจที่บันทึก', 'ภารกิจที่ถึงเป้าหมายครบ', 'guest ที่สมัครระหว่างใช้', 'ล็อกอินล้มเหลว']);
+  assert.deepEqual(lines.slice(4, 11).map((l) => l.split(',')[0]), ['ครั้งที่สมาชิกเข้าใช้ (นับวันละครั้งต่อคน)', 'ผู้ลองใช้ (guest)', 'สมาชิกใหม่',
+    'ภารกิจที่บันทึก', 'ภารกิจที่ถึงเป้าหมายครบ', 'ผู้ลองใช้ที่สมัครเป็นสมาชิก', 'เข้าสู่ระบบไม่สำเร็จ']);
   assert.equal(lines[11], '');
-  assert.equal(lines[12], 'วันที่,สมาชิกที่เข้าใช้,guest ที่เริ่มใช้,guest ที่สมัคร,สมาชิกใหม่,ภารกิจที่บันทึก,ภารกิจที่ถึงเป้าหมายครบ');
-  assert.deepEqual(lines.slice(13, 20).map((l) => l.split(',')[0]), Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)));
-  assert.equal(lines.length, 21);
-  assert.equal(lines[20], '');
+  assert.equal(lines[12], 'ลำดับการใช้ซิม,คน,จำนวน');
+  assert.deepEqual(lines.slice(13, 17).map((l) => l.split(',')[0]), ['เตรียมโค้ดหุ่น', 'เปิดซิม', 'บันทึกผล', 'หุ่นถึงเป้าครบ']);
+  assert.equal(lines[17], '');
+  assert.equal(lines[18], 'วันที่,สมาชิกที่เข้าใช้,ผู้ลองใช้ (guest),ผู้ลองใช้ที่สมัครเป็นสมาชิก,สมาชิกใหม่,ภารกิจที่บันทึก,ภารกิจที่ถึงเป้าหมายครบ');
+  assert.deepEqual(lines.slice(19, 26).map((l) => l.split(',')[0]), Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)));
+  assert.equal(lines.length, 27);
+  assert.equal(lines[26], '');
   assert.ok(!/(?<!\r)\n/.test(body)); // every line break is CRLF
 });
 
@@ -276,24 +335,25 @@ test('dashboard CSV values match the dashboard numbers', async () => {
   await mission(member.id, new Date().toISOString(), 'stop');
   await audit('auth.failed');
   const { lines } = await csvOf();
-  assert.equal(lines[4], 'สมาชิกที่เข้าใช้ (รวมรายวัน),1,0');
-  assert.equal(lines[5], 'guest ที่เริ่มใช้,2,0');
+  assert.equal(lines[4], 'ครั้งที่สมาชิกเข้าใช้ (นับวันละครั้งต่อคน),1,0');
+  assert.equal(lines[5], 'ผู้ลองใช้ (guest),2,0');
   assert.equal(lines[6], 'สมาชิกใหม่,3,0');
   assert.equal(lines[7], 'ภารกิจที่บันทึก,2,0');
   assert.equal(lines[8], 'ภารกิจที่ถึงเป้าหมายครบ,1,0');
-  assert.equal(lines[9], 'guest ที่สมัครระหว่างใช้,1,0');
-  assert.equal(lines[10], 'ล็อกอินล้มเหลว,1,0');
-  assert.equal(lines[19], `${today},1,2,1,3,2,1`);
-  assert.equal(lines[13], `${addDays(today, -6)},0,0,0,0,0,0`);
+  assert.equal(lines[9], 'ผู้ลองใช้ที่สมัครเป็นสมาชิก,1,0');
+  assert.equal(lines[10], 'เข้าสู่ระบบไม่สำเร็จ,1,0');
+  assert.equal(lines[25], `${today},1,2,1,3,2,1`);
+  assert.equal(lines[19], `${addDays(today, -6)},0,0,0,0,0,0`);
+  assert.deepEqual(lines.slice(13, 17), ['เตรียมโค้ดหุ่น,0,0', 'เปิดซิม,0,0', 'บันทึกผล,1,2', 'หุ่นถึงเป้าครบ,1,1']);
 });
 
 test('dashboard CSV for all has no previous column values', async () => {
   const { lines } = await csvOf('?range=all');
   assert.equal(lines[0], `ช่วงเวลา,ทั้งหมด ถึง ${thaiDay()} (เวลาไทย)`);
   assert.equal(lines[1], 'เทียบกับ,ไม่มี');
-  assert.equal(lines[4], 'สมาชิกที่เข้าใช้ (รวมรายวัน),1,');
+  assert.equal(lines[4], 'ครั้งที่สมาชิกเข้าใช้ (นับวันละครั้งต่อคน),1,');
   assert.ok(lines.slice(4, 11).every((l) => l.endsWith(',')));
-  assert.equal(lines.length, 15); // all starts at the first sign-up day: one daily row
+  assert.equal(lines.length, 21); // all starts at the first sign-up day: one daily row
 });
 
 test('dashboard CSV rejects bad ranges and needs dash.view', async () => {

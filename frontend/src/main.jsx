@@ -21,6 +21,7 @@ import { Audit } from './pages/admin/Audit.jsx';
 import { Dashboard } from './pages/admin/Dashboard.jsx';
 import { AdminLessons, LessonEdit } from './pages/admin/Lessons.jsx';
 import { AdminMissions } from './pages/admin/Missions.jsx';
+import { SimUsage } from './pages/admin/SimUsage.jsx';
 import { Roles } from './pages/admin/Roles.jsx';
 import { Settings } from './pages/admin/Settings.jsx';
 import { Backups, Machine, Messages, SystemStatus } from './pages/admin/SystemPages.jsx';
@@ -130,6 +131,7 @@ function App() {
               </Route>
               <Route element={<RequirePerm perm="data.view" />}>
                 <Route path="missions" element={<AdminMissions />} />
+                <Route path="sim-usage" element={<SimUsage />} />
               </Route>
               <Route element={<RequirePerm perm="announce.edit" />}>
                 <Route path="announcements" element={<Announcements />} />

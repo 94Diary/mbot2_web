@@ -14,6 +14,10 @@ export function fmtDay(iso) {
   return new Date(iso).toLocaleDateString('th-TH', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+export function fmtDayShort(iso) {
+  return new Date(iso).toLocaleDateString('th-TH', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 export function dayKey(iso) {
   return new Date(iso).toLocaleDateString('en-CA', { timeZone: TZ });
 }
@@ -46,12 +50,12 @@ export function resultInfo(key) {
 }
 
 /** เทียบช่วงนี้กับช่วงก่อน · null = ไม่ต้องแสดง */
-export function fmtDelta(current, previous) {
+export function fmtDelta(current, previous, than = 'ช่วงก่อน') {
   if (previous == null) return null;
-  if (previous === 0) return current === 0 ? 'เท่าเดิม' : 'ใหม่ (ช่วงก่อนไม่มี)';
+  if (previous === 0) return current === 0 ? 'เท่าเดิม' : `ใหม่ (${than}ไม่มี)`;
   const pct = Math.round(Math.abs((current - previous) / previous) * 100);
   if (current === previous || pct === 0) return 'เท่าเดิม';
-  return `${current > previous ? '▲' : '▼'} ${pct}% จากช่วงก่อน`;
+  return `${current > previous ? '▲' : '▼'} ${pct}% จาก${than}`;
 }
 
 export const LOG_LEVEL = {

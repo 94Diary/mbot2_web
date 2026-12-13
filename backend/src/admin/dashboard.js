@@ -1,32 +1,17 @@
 import { csvLine } from '../csv.js';
+import { ACTION_LABELS, IMPORTANT, actionsOf, collapseFailed } from './actions.js';
 import { roleKey } from '../auth/permissions.js';
 import { getSettings } from '../db/settings.js';
 import { addDays, dailyVisitsSince, thaiDay, thaiDayStartIso, trackingSince } from '../db/visits.js';
 import { healthItems, systemSnapshot } from '../system/health.js';
 
 const RANGES = { '7d': 7, '30d': 30, all: null };
-const CHART_DAYS = 30;
 const HOUR_MS = 3600000;
 
 export const FAILED_LOGIN_ALERT = { window_hours: 24, threshold: 20 };
 
-export const IMPORTANT_ACTIONS = {
-  'user.register': 'สมัครสมาชิก',
-  'user.suspend': 'ระงับบัญชี',
-  'user.ban': 'แบนบัญชี',
-  'user.unsuspend': 'ยกเลิกการระงับ',
-  'user.delete': 'ลบบัญชี',
-  'user.password': 'เปลี่ยนรหัสผ่าน',
-  'auth.google_link': 'ผูกบัญชี Google',
-  'role.change': 'เปลี่ยนบทบาท',
-  'invite.create': 'สร้างรหัสเชิญ',
-  'settings.update': 'ตั้งค่าเว็บ',
-  'backup.run': 'สำรองข้อมูล',
-  'backup.test': 'ทดสอบกู้ข้อมูล',
-  'backup.restore': 'กู้คืนข้อมูล',
-  'lesson.trash': 'ลบบทเรียน',
-  'mission.delete': 'ลบภารกิจ',
-};
+// Kept for callers that want the important actions with their Thai names; the data lives in actions.js.
+export const IMPORTANT_ACTIONS = Object.fromEntries(IMPORTANT.map((action) => [action, ACTION_LABELS[action]]));
 
 export function isRange(value) {
   return Object.hasOwn(RANGES, value);
@@ -45,7 +30,7 @@ export async function resolvePeriod(db, range, now = Date.now()) {
 }
 
 // Timestamp bounds [start, end) of both periods. '' makes "at >= '' AND at < ''" false, so a missing previous period counts nothing.
-function bounds(period, range) {
+export function bounds(period, range) {
   return {
     curStart: range === 'all' ? '' : thaiDayStartIso(period.from),
     curEnd: thaiDayStartIso(addDays(period.to, 1)),
@@ -79,7 +64,7 @@ export async function kpiFor(db, period, range, now = Date.now()) {
       COALESCE(SUM(CASE WHEN at >= ? AND at < ? THEN 1 ELSE 0 END), 0) AS cur,
       COALESCE(SUM(CASE WHEN at >= ? AND at < ? THEN 1 ELSE 0 END), 0) AS prev,
       COALESCE(SUM(CASE WHEN at >= ? THEN 1 ELSE 0 END), 0) AS last24
-      FROM audit_log WHERE action IN ('sim.build', 'sim.start', 'auth.failed') AND at >= ? GROUP BY action`)
+      FROM audit_log WHERE action = 'auth.failed' AND at >= ? GROUP BY action`)
       .all(b.curStart, b.curEnd, b.prevStart, b.prevEnd, last24, oldest),
   ]);
   const byAction = Object.fromEntries(auditRows.map((r) => [r.action, r]));
@@ -94,8 +79,6 @@ export async function kpiFor(db, period, range, now = Date.now()) {
       current: { count: num(missions.cur), ok: num(missions.cur_ok) },
       previous: range === 'all' ? null : { count: num(missions.prev), ok: num(missions.prev_ok) },
     },
-    sim_builds: cur('sim.build'),
-    sim_starts: cur('sim.start'),
     failed_logins: { current: cur('auth.failed'), previous: range === 'all' ? null : prev('auth.failed'), last_24h: num(byAction['auth.failed']?.last24), threshold_24h: FAILED_LOGIN_ALERT.threshold },
   };
 }
@@ -142,7 +125,7 @@ function buildTodo({ health, snapshot, k, messages, settings }) {
   const failed = k.failed_logins.last_24h;
   if (failed >= FAILED_LOGIN_ALERT.threshold) {
     todo.push({ kind: 'failed_logins', severity: 'bad', count: failed,
-      text: `ล็อกอินล้มเหลว ${failed} ครั้งใน ${FAILED_LOGIN_ALERT.window_hours} ชม. (เกณฑ์ ${FAILED_LOGIN_ALERT.threshold})`, link: '/admin/audit' });
+      text: `เข้าสู่ระบบไม่สำเร็จ ${failed} ครั้งใน ${FAILED_LOGIN_ALERT.window_hours} ชม. (มากผิดปกติ)`, link: '/admin/audit?action=auth.failed' });
   }
   if (k.suspended) todo.push({ kind: 'suspended', severity: 'warn', count: k.suspended, text: `${k.suspended} บัญชีถูกระงับอยู่`, link: '/admin/users?status=suspended' });
   if (messages) todo.push({ kind: 'messages', severity: 'warn', count: messages, text: `ข้อความติดต่อใหม่ ${messages} ข้อความ`, link: '/admin/messages' });
@@ -151,29 +134,102 @@ function buildTodo({ health, snapshot, k, messages, settings }) {
   return todo;
 }
 
+const STEP_KEYS = ['build', 'start', 'save', 'goal'];
+const ROLE_TH = { member: 'สมาชิก', admin: 'ผู้ดูแล', owner: 'เจ้าของ' };
+
+/** Per-account sim usage in the period (every logged-in account; guests have no actor id). */
+export async function simUsageRows(db, b) {
+  const [audits, missions] = await Promise.all([
+    db.prepare(`SELECT actor_id, action, COUNT(*) AS n, MAX(at) AS last_at FROM audit_log
+      WHERE action IN ('sim.build', 'sim.start') AND actor_id IS NOT NULL AND at >= ? AND at < ? GROUP BY actor_id, action`).all(b.curStart, b.curEnd),
+    db.prepare(`SELECT user_id, COUNT(*) AS n, COALESCE(SUM(CASE WHEN result = 'ok' THEN 1 ELSE 0 END), 0) AS ok, MAX(started_at) AS last_at
+      FROM missions WHERE deleted_at IS NULL AND started_at >= ? AND started_at < ? GROUP BY user_id`).all(b.curStart, b.curEnd),
+  ]);
+  const people = new Map();
+  const entry = (id) => {
+    if (!people.has(id)) people.set(id, { user_id: id, builds: 0, starts: 0, saves: 0, goals: 0, last_at: null });
+    return people.get(id);
+  };
+  const touch = (row, at) => { if (at && (!row.last_at || at > row.last_at)) row.last_at = at; };
+  for (const r of audits) {
+    const row = entry(r.actor_id);
+    if (r.action === 'sim.build') row.builds += num(r.n); else row.starts += num(r.n);
+    touch(row, r.last_at);
+  }
+  for (const r of missions) {
+    const row = entry(r.user_id);
+    row.saves += num(r.n);
+    row.goals += num(r.ok);
+    touch(row, r.last_at);
+  }
+  return [...people.values()];
+}
+
+/** The four sim-usage steps (people + times) from per-account rows. */
+export function simSteps(rows) {
+  const fields = { build: 'builds', start: 'starts', save: 'saves', goal: 'goals' };
+  return STEP_KEYS.map((key) => ({
+    key, people: rows.filter((r) => r[fields[key]] > 0).length, count: rows.reduce((n, r) => n + r[fields[key]], 0),
+  }));
+}
+
+export async function simUsage(db, b) {
+  return { steps: simSteps(await simUsageRows(db, b)) };
+}
+
+function roleChangeSummary(row) {
+  const name = row.target_name ?? 'ผู้ใช้ที่ลบแล้ว';
+  const th = (json) => ROLE_TH[roleOf(json)] ?? 'ไม่ทราบ';
+  return `เปลี่ยนบทบาท ${name}: ${th(row.before)} → ${th(row.after)}`;
+}
+
+const GROUP_TABS = ['security', 'users', 'system'];
+const ACTIVITY_FETCH = 200;
+const ACTIVITY_SHOWN = 8;
+
+/** Important activity per tab for the period: raw totals plus up to 8 collapsed rows (no IP leaves this function). */
+export async function activityFor(db, b, range) {
+  const inList = (actions) => actions.map(() => '?').join(', ');
+  const [totals, ...perGroup] = await Promise.all([
+    db.prepare(`SELECT action, COUNT(*) AS n FROM audit_log WHERE action IN (${inList(IMPORTANT)}) AND at >= ? AND at < ? GROUP BY action`)
+      .all(...IMPORTANT, b.curStart, b.curEnd),
+    ...GROUP_TABS.map((group) => db.prepare(`SELECT a.id, a.at, a.action, a.summary, a.ip, a.before, a.after,
+      actor.display_name AS actor_name, target.display_name AS target_name
+      FROM audit_log a LEFT JOIN users actor ON actor.id = a.actor_id LEFT JOIN users target ON target.id = a.target_id
+      WHERE a.action IN (${inList(actionsOf(group))}) AND a.at >= ? AND a.at < ? ORDER BY a.id DESC LIMIT ${ACTIVITY_FETCH}`)
+      .all(...actionsOf(group), b.curStart, b.curEnd)),
+  ]);
+  const byAction = Object.fromEntries(totals.map((r) => [r.action, num(r.n)]));
+  const sumOf = (actions) => actions.reduce((n, action) => n + (byAction[action] ?? 0), 0);
+  const rowsOf = Object.fromEntries(GROUP_TABS.map((group, i) => [group, perGroup[i]]));
+  rowsOf.all = GROUP_TABS.flatMap((group) => rowsOf[group]).sort((x, y) => y.id - x.id).slice(0, ACTIVITY_FETCH);
+  const from = range === 'all' ? '' : `&from=${b.curStart}`;
+  const tab = (name, actions, key) => ({
+    total: sumOf(actions),
+    link: `/admin/audit?group=${key}${from}`,
+    items: collapseFailed(rowsOf[name].map((r) => (r.action === 'role.change' ? { ...r, summary: roleChangeSummary(r) } : r)))
+      .slice(0, ACTIVITY_SHOWN),
+  });
+  return {
+    all: tab('all', IMPORTANT, 'important'),
+    ...Object.fromEntries(GROUP_TABS.map((group) => [group, tab(group, actionsOf(group), group)])),
+  };
+}
+
 export async function dashboard(db, { range = '7d', store, runner, backupDir, now = Date.now() }) {
   const period = await resolvePeriod(db, range, now);
-  const chartDays = range === '7d' ? 7 : CHART_DAYS;
-  const [snapshot, visits, since, k, roleRows, recentRows, messages, settings] = await Promise.all([
+  const b = bounds(period, range);
+  const [snapshot, visits, since, k, usage, activity, messages, settings] = await Promise.all([
     systemSnapshot({ db, store, runner, backupDir }),
     dailyVisitsSince(db, period.previous_from ?? ''),
     trackingSince(db),
     kpiFor(db, period, range, now),
-    db.prepare(`SELECT a.id, a.at, actor.display_name AS actor_name, target.display_name AS target_name, a.before, a.after
-      FROM audit_log a LEFT JOIN users actor ON actor.id = a.actor_id LEFT JOIN users target ON target.id = a.target_id
-      WHERE a.action = 'role.change' ORDER BY a.id DESC LIMIT 5`).all(),
-    db.prepare(`SELECT a.id, a.at, a.action, a.summary, u.display_name AS actor_name FROM audit_log a
-      LEFT JOIN users u ON u.id = a.actor_id WHERE a.action IN (${Object.keys(IMPORTANT_ACTIONS).map(() => '?').join(', ')})
-      ORDER BY a.id DESC LIMIT 8`).all(...Object.keys(IMPORTANT_ACTIONS)),
+    simUsage(db, b),
+    activityFor(db, b, range),
     db.prepare("SELECT COUNT(*) AS n FROM contact_messages WHERE status = 'new'").get(),
     getSettings(db),
   ]);
   const health = healthItems(snapshot, { now, dbKind: db.kind });
-  const byDay = new Map(visits.map((row) => [row.day, row]));
-  const per_day = Array.from({ length: chartDays }, (_, i) => {
-    const day = addDays(period.to, i - chartDays + 1);
-    return { day, members: num(byDay.get(day)?.members), trials: num(byDay.get(day)?.trials) };
-  });
   const v = visitorsFrom(visits, period, range);
   return {
     range,
@@ -182,18 +238,14 @@ export async function dashboard(db, { range = '7d', store, runner, backupDir, no
     todo: buildTodo({ health, snapshot, k, messages: num(messages.n), settings }),
     kpi: { visitors: v.visitors, new_members: k.new_members, missions: k.missions, trial_signups: v.trial_signups },
     tracking_since: since,
-    per_day,
-    funnel: { sim_builds: k.sim_builds, sim_starts: k.sim_starts, saved: k.missions.current.count, goal_ok: k.missions.current.ok },
-    security: {
-      failed_logins: k.failed_logins,
-      role_changes: roleRows.map((r) => ({ id: r.id, at: r.at, actor_name: r.actor_name ?? null, target_name: r.target_name ?? null,
-        from_role: roleOf(r.before), to_role: roleOf(r.after) })),
-    },
-    recent: recentRows.map((r) => ({ id: r.id, at: r.at, label: IMPORTANT_ACTIONS[r.action], summary: r.summary, actor_name: r.actor_name ?? null })),
+    sim_usage: usage,
+    failed_logins: k.failed_logins,
+    activity,
   };
 }
 
 const CSV_MAX_DAYS = 3660;
+const STEP_LABELS = ['เตรียมโค้ดหุ่น', 'เปิดซิม', 'บันทึกผล', 'หุ่นถึงเป้าครบ'];
 
 /** Per-day counts keyed by Thai day, grouped in JS from raw timestamps. */
 function countByDay(rows, field, test = () => true) {
@@ -205,6 +257,7 @@ function countByDay(rows, field, test = () => true) {
 export async function dashboardCsv(db, { range = '7d', now = Date.now() }) {
   const period = await resolvePeriod(db, range, now);
   const k = await kpiFor(db, period, range, now);
+  const steps = (await simUsage(db, k.b)).steps;
   const first = [period.from, addDays(period.to, -(CSV_MAX_DAYS - 1))].sort().at(-1);
   const startIso = thaiDayStartIso(first);
   const [visits, users, missions] = await Promise.all([
@@ -223,15 +276,18 @@ export async function dashboardCsv(db, { range = '7d', now = Date.now() }) {
     csvLine(['เทียบกับ', range === 'all' ? 'ไม่มี' : `${period.previous_from} ถึง ${period.previous_to}`]),
     '',
     csvLine(['ตัวชี้วัด', 'ช่วงนี้', 'ช่วงก่อน']),
-    csvLine(['สมาชิกที่เข้าใช้ (รวมรายวัน)', v.visitors.current.members, prev(v.visitors.previous?.members)]),
-    csvLine(['guest ที่เริ่มใช้', v.visitors.current.trials, prev(v.visitors.previous?.trials)]),
+    csvLine(['ครั้งที่สมาชิกเข้าใช้ (นับวันละครั้งต่อคน)', v.visitors.current.members, prev(v.visitors.previous?.members)]),
+    csvLine(['ผู้ลองใช้ (guest)', v.visitors.current.trials, prev(v.visitors.previous?.trials)]),
     csvLine(['สมาชิกใหม่', k.new_members.current.count, prev(k.new_members.previous?.count)]),
     csvLine(['ภารกิจที่บันทึก', k.missions.current.count, prev(k.missions.previous?.count)]),
     csvLine(['ภารกิจที่ถึงเป้าหมายครบ', k.missions.current.ok, prev(k.missions.previous?.ok)]),
-    csvLine(['guest ที่สมัครระหว่างใช้', v.trial_signups.current.count, prev(v.trial_signups.previous?.count)]),
-    csvLine(['ล็อกอินล้มเหลว', k.failed_logins.current, prev(k.failed_logins.previous)]),
+    csvLine(['ผู้ลองใช้ที่สมัครเป็นสมาชิก', v.trial_signups.current.count, prev(v.trial_signups.previous?.count)]),
+    csvLine(['เข้าสู่ระบบไม่สำเร็จ', k.failed_logins.current, prev(k.failed_logins.previous)]),
     '',
-    csvLine(['วันที่', 'สมาชิกที่เข้าใช้', 'guest ที่เริ่มใช้', 'guest ที่สมัคร', 'สมาชิกใหม่', 'ภารกิจที่บันทึก', 'ภารกิจที่ถึงเป้าหมายครบ']),
+    csvLine(['ลำดับการใช้ซิม', 'คน', 'จำนวน']),
+    ...steps.map((step, i) => csvLine([STEP_LABELS[i], step.people, step.count])),
+    '',
+    csvLine(['วันที่', 'สมาชิกที่เข้าใช้', 'ผู้ลองใช้ (guest)', 'ผู้ลองใช้ที่สมัครเป็นสมาชิก', 'สมาชิกใหม่', 'ภารกิจที่บันทึก', 'ภารกิจที่ถึงเป้าหมายครบ']),
   ];
   for (let day = first; day <= period.to; day = addDays(day, 1)) {
     const row = visitByDay.get(day);

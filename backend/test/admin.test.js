@@ -131,10 +131,10 @@ test('dashboard has KPIs, per-day series and a todo box', async () => {
   assert.equal((await a.get('/api/v1/admin/dashboard?range=1y')).status, 400);
   const d = (await a.get('/api/v1/admin/dashboard?range=7d')).body;
   assert.ok(d.kpi.new_members.current.count >= 4);
-  assert.equal(d.per_day.length, 7);
+  assert.ok(!('per_day' in d) && !('funnel' in d));
   assert.ok(Array.isArray(d.todo));
   assert.ok(!('online' in d) && !('lesson_completion' in d));
-  assert.equal(typeof d.funnel.sim_starts, 'number');
+  assert.equal(d.sim_usage.steps.length, 4);
   const roles = (await a.get('/api/v1/admin/roles')).body;
   assert.deepEqual(roles.roles.map((r) => r.key), ['guest', 'trial', 'member', 'admin', 'owner']);
 });

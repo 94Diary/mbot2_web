@@ -691,7 +691,7 @@ perm: `admin.access` + `dash.view` · ค่าเริ่มต้น `7d` · 
     { "key": "sim", "label": "ซิม", "status": "ok", "text": "ไม่มีซิมรันอยู่" }
   ],
   "todo": [
-    { "kind": "failed_logins", "severity": "bad", "count": 23, "text": "ล็อกอินล้มเหลว 23 ครั้งใน 24 ชม. (เกณฑ์ 20)", "link": "/admin/audit" }
+    { "kind": "failed_logins", "severity": "bad", "count": 23, "text": "เข้าสู่ระบบไม่สำเร็จ 23 ครั้งใน 24 ชม. (มากผิดปกติ)", "link": "/admin/audit" }
   ],
   "kpi": {
     "visitors": { "current": { "members": 120, "trials": 45 }, "previous": { "members": 100, "trials": 30 } },
@@ -740,9 +740,9 @@ perm: `admin.access` + `dash.view` · ไม่เขียน audit (อ่า�
   1. `ช่วงเวลา,<from> ถึง <to> (เวลาไทย)` (all: `ช่วงเวลา,ทั้งหมด ถึง <to> (เวลาไทย)`)
   2. `เทียบกับ,<previous_from> ถึง <previous_to>` (all: `เทียบกับ,ไม่มี`)
   3. บรรทัดว่าง
-  4. `ตัวชี้วัด,ช่วงนี้,ช่วงก่อน` แล้ว 7 แถวตามลำดับ: `สมาชิกที่เข้าใช้ (รวมรายวัน)`, `guest ที่เริ่มใช้`, `สมาชิกใหม่`, `ภารกิจที่บันทึก`, `ภารกิจที่ถึงเป้าหมายครบ`, `guest ที่สมัครระหว่างใช้`, `ล็อกอินล้มเหลว` (ช่วงก่อนว่างเมื่อ all)
+  4. `ตัวชี้วัด,ช่วงนี้,ช่วงก่อน` แล้ว 7 แถวตามลำดับ: `ครั้งที่สมาชิกเข้าใช้ (นับวันละครั้งต่อคน)`, `ผู้ลองใช้ (guest)`, `สมาชิกใหม่`, `ภารกิจที่บันทึก`, `ภารกิจที่ถึงเป้าหมายครบ`, `ผู้ลองใช้ที่สมัครเป็นสมาชิก`, `เข้าสู่ระบบไม่สำเร็จ` (ช่วงก่อนว่างเมื่อ all)
   5. บรรทัดว่าง
-  6. `วันที่,สมาชิกที่เข้าใช้,guest ที่เริ่มใช้,guest ที่สมัคร,สมาชิกใหม่,ภารกิจที่บันทึก,ภารกิจที่ถึงเป้าหมายครบ` แล้วแถวละวันจาก `from` ถึง `to` (ไม่เกิน 3660 แถว) · ทุกบรรทัดรวมบรรทัดสุดท้ายจบด้วย `\r\n`
+  6. `วันที่,สมาชิกที่เข้าใช้,ผู้ลองใช้ (guest),ผู้ลองใช้ที่สมัครเป็นสมาชิก,สมาชิกใหม่,ภารกิจที่บันทึก,ภารกิจที่ถึงเป้าหมายครบ` แล้วแถวละวันจาก `from` ถึง `to` (ไม่เกิน 3660 แถว) · ทุกบรรทัดรวมบรรทัดสุดท้ายจบด้วย `\r\n`
 - กัน CSV injection: string ที่ขึ้นต้น `=` `+` `-` `@` แท็บ `\r` เติม `'` นำหน้า · มี `,` `"` `\r` `\n` ครอบด้วย `"` · number ไม่แตะ · ใช้กับ `/admin/audit/export.csv` ด้วย
 - errors: 400 `VALIDATION` · 401 · 403 `FORBIDDEN` / `TRIAL_NOT_ALLOWED`
 
@@ -781,7 +781,7 @@ spec: `docs/superpowers/specs/2026-12-13-dashboard-round2-design.md` (ข้อ�
 | `activity.<tab>` | tab ∈ `all, security, users, system` ครบเสมอ · กรองตาม range |
 | `.total` | แถว audit ดิบของกลุ่มในช่วง (ไม่ยุบ) |
 | `.link` | `/admin/audit?group=<important\|security\|users\|system>` + `&from=<ISO เริ่มช่วง>` (ไม่มี `from` เมื่อ all) |
-| `.items[]` | ≤ 8 ใหม่ → เก่า หลังยุบล็อกอินล้มเหลวที่ติดกัน (บัญชีเดียวกันหรือ IP เดียวกัน) · **ไม่มี `action`, `ip`** · บัญชีในข้อความถูกปิดบัง (`so•••@gmail.com`) · `count ≥ 1` · `failed` true เฉพาะแถวล็อกอินล้มเหลว · `first_at` = แถวเก่าสุดของกลุ่ม · role.change summary = `เปลี่ยนบทบาท <ชื่อ>: <เดิม> → <ใหม่>` (ไทย) |
+| `.items[]` | ≤ 8 ใหม่ → เก่า หลังยุบเข้าสู่ระบบไม่สำเร็จที่ติดกัน (บัญชีเดียวกันหรือ IP เดียวกัน) · **ไม่มี `action`, `ip`** · บัญชีในข้อความถูกปิดบัง (`so•••@gmail.com`) · `count ≥ 1` · `failed` true เฉพาะแถวเข้าสู่ระบบไม่สำเร็จ · `first_at` = แถวเก่าสุดของกลุ่ม · role.change summary = `เปลี่ยนบทบาท <ชื่อ>: <เดิม> → <ใหม่>` (ไทย) |
 
 กลุ่ม (ค่าคงที่ `backend/src/admin/actions.js`):
 - `security`: `auth.failed, auth.google_link, role.change, user.password, user.create_owner`
@@ -805,17 +805,18 @@ spec: `docs/superpowers/specs/2026-12-13-dashboard-round2-design.md` (ข้อ�
 }
 ```
 - `buckets` ครบทุกช่อง เก่า → ใหม่ · เดือน/ปี = **ผลรวมรายวัน** ของ `daily_visits` (ไม่ใช่คนไม่ซ้ำ)
+- **(เพิ่ม 2026-12-13, ผู้ใช้ตัดสิน)** ทุก bucket มี `counted_days` (วันในช่องที่ ≥ tracking_since และ ≤ วันนี้), `avg_members`, `avg_trials` (= ผลรวม / counted_days ปัดทศนิยม 2 ตำแหน่ง · null ถ้า counted_days = 0) · หน้าเว็บมุมมองเดือน/ปีใช้ **ค่าเฉลี่ยต่อวัน** เป็นความสูงแท่ง · unit=day: counted_days เป็น 0 หรือ 1 และ avg = ค่าของวันนั้น · `summary.max` เมื่อ unit=month/year ให้เลือกช่องที่ค่าเฉลี่ยรวม (avg_members + avg_trials) สูงสุด และเพิ่ม `max.avg`
 - `weekend` เฉพาะ unit=day (เสาร์/อาทิตย์ ไทย) · `before_tracking` = วันสุดท้ายของช่อง < `tracking_since` (หรือ tracking null) · `future` = วันแรกของช่อง > วันนี้
 - `prev_at` null เมื่อหน้าต่างก่อนอยู่ก่อนเริ่มนับทั้งหมดหรือ unit=year · `next_at` null เมื่อหน้าต่างนี้มีวันนี้หรือ unit=year · `up`: day → month, month → `{unit:"year", at:null}`, year → null
-- `summary.counted_days` = วันในหน้าต่างที่ ≥ tracking_since และ ≤ วันนี้ · `avg_per_day` = total / counted_days ปัด 1 ตำแหน่ง (null ถ้า 0) · `max` เท่ากันเอาช่องแรก (null ถ้า total 0) · `previous` null เมื่อ unit=year หรือก่อนเริ่มนับทั้งหมด
+- `summary.counted_days` = วันในหน้าต่างที่ ≥ tracking_since และ ≤ วันนี้ · `avg_per_day` = total / counted_days ปัดทศนิยม 2 ตำแหน่ง (null ถ้า 0) · `max` เท่ากันเอาช่องแรก (null ถ้า total 0) · `previous` null เมื่อ unit=year หรือก่อนเริ่มนับทั้งหมด
 - 400 `VALIDATION` `ช่วงเวลาไม่ถูกต้อง`: unit อื่น · at ผิดรูปแบบ · ปี < 2020 · หน้าต่างในอนาคต
 
 ### GET /admin/dashboard/visits/export.csv?unit=&at= · `dash.view`
 params/validation เหมือนข้างบน · `filename="visits-<unit>-<at|all>.csv"` · UTF-8 BOM · `\r\n` ทุกบรรทัด
-1. `มุมมอง,<รายวันของเดือน YYYY-MM | รายเดือนของปี YYYY | รายปี>` 2. (month/year) `หมายเหตุ,รายเดือนและรายปีเป็นผลรวมของแต่ละวัน คนเดียวกันมาหลายวันนับหลายครั้ง` 3. บรรทัดว่าง 4. `ช่วง,สมาชิก,guest,รวม` + แถวละช่อง (ข้าม future · ก่อนเริ่มนับ = ค่าว่าง)
+1. `มุมมอง,<รายวันของเดือน YYYY-MM | รายเดือนของปี YYYY | รายปี>` 2. (month/year) `หมายเหตุ,รายเดือนและรายปีแสดงค่าเฉลี่ยต่อวัน` 3. บรรทัดว่าง 4. day: `ช่วง,สมาชิก,guest,รวม` · month/year: `ช่วง,สมาชิกเฉลี่ยต่อวัน,guest เฉลี่ยต่อวัน,รวมเฉลี่ยต่อวัน,จำนวนวันที่นับ` + แถวละช่อง (ข้าม future · ก่อนเริ่มนับ = ค่าว่าง)
 
 ### GET /admin/dashboard/export.csv (เพิ่มส่วน) · `dash.view`
-ต่อจากแถว `ล็อกอินล้มเหลว`: บรรทัดว่าง · `ลำดับการใช้ซิม,คน,จำนวน` · `เตรียมโค้ดหุ่น (Build),<p>,<n>` · `เปิดซิม,…` · `บันทึกผล,…` · `หุ่นถึงเป้าครบ,…` แล้วจึงเป็นส่วนรายวันเดิม
+ต่อจากแถว `เข้าสู่ระบบไม่สำเร็จ`: บรรทัดว่าง · `ลำดับการใช้ซิม,คน,จำนวน` · `เตรียมโค้ดหุ่น,<p>,<n>` · `เปิดซิม,…` · `บันทึกผล,…` · `หุ่นถึงเป้าครบ,…` แล้วจึงเป็นส่วนรายวันเดิม
 
 ### GET /admin/sim-usage?range=7d|30d|all&filter=&q=&page=&page_size= · `data.view`
 - `filter` ∈ `''`, `started_no_save` (starts > 0, saves = 0), `saved_no_goal` (saves > 0, goals = 0) · `q` ค้นชื่อ ≤ 80 ตัว · `page_size` 10/20/30/50 ค่าเริ่มต้น 20
