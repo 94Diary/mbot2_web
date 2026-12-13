@@ -1,12 +1,14 @@
 import { useMemo } from 'react';
 import { useRobots } from '../../lib/robots.jsx';
+import { LayoutShapes } from './WorldLayout.jsx';
+import { layoutPoints } from './useWorldLayout.js';
 
 const W = 640;
 const PAD = 44;
 const ok = (p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
 
 /** World metres → SVG pixels, fitted to everything on the map (north up). */
-function useProjection(map) {
+function useProjection(map, layout) {
   return useMemo(() => {
     const pts = [
       ...Object.values(map.paths ?? {}).flat().filter(ok),
@@ -15,6 +17,7 @@ function useProjection(map) {
       ...(map.dead_ends ?? []).map((d) => d.at).filter(ok),
       ...(map.goal && ok(map.goal.at) ? [map.goal.at] : []),
       ...(ok(map.start) ? [map.start] : []),
+      ...layoutPoints(layout),
     ];
     if (!pts.length) return null;
     let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -31,7 +34,7 @@ function useProjection(map) {
       y: (y) => H / 2 - (y - cy) * scale,
       minX: cx - W / 2 / scale, maxX: cx + W / 2 / scale, minY: cy - H / 2 / scale, maxY: cy + H / 2 / scale,
     };
-  }, [map]);
+  }, [map, layout]);
 }
 
 function polylines(points) {
@@ -46,12 +49,12 @@ function polylines(points) {
 
 /**
  * Live or saved maze map (map model from the backend). `focus` = 'all' or a robot ns;
- * other robots fade out. Junction = ● · dead end = ✕ (docs/decisions.md §4).
+ * other robots fade out. `layout` = ผังสนามจริง (วาดจางใต้เส้นหุ่น). Junction = ● · dead end = ✕ (docs/decisions.md §4).
  */
-export function MazeMap({ map, focus = 'all', live = false, label = 'แผนที่เขาวงกตที่หุ่นวาด', colors = null }) {
+export function MazeMap({ map, focus = 'all', live = false, label = 'แผนที่เขาวงกตที่หุ่นวาด', colors = null, layout = null }) {
   const { robot } = useRobots();
   const colorOf = (ns) => colors?.[ns] ?? robot(ns).color;
-  const proj = useProjection(map);
+  const proj = useProjection(map, layout);
   if (!proj) {
     return (
       <div className="mapbox" style={{ display: 'grid', placeItems: 'center', minHeight: 320 }}>
@@ -72,6 +75,7 @@ export function MazeMap({ map, focus = 'all', live = false, label = 'แผน�
     <div className="mapbox">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
         <g stroke="var(--grid)" strokeWidth="1">{grid}</g>
+        {layout ? <LayoutShapes layout={layout} x={x} y={y} faint /> : null}
         {names.map((ns) => polylines(map.paths[ns]).map((run, i) => (
           <polyline key={`${ns}-${i}`} points={run.map(([px, py]) => `${x(px)},${y(py)}`).join(' ')} fill="none"
             stroke={colorOf(ns)} strokeWidth={Math.max(4, Math.min(10, scale * 0.05))} strokeLinecap="round" strokeLinejoin="round" opacity={dim(ns)} />

@@ -7,23 +7,24 @@ import { saveMission } from './repo.js';
 export function createMissionSaver({ db, recorder }) {
   let saving = false;
 
-  const assertCanSave = (user) => {
-    if (recorder.meta.startedBy !== user.id && !can(user, 'data.view')) {
-      throw forbidden('บันทึกได้เฉพาะคนที่เริ่มภารกิจนี้');
-    }
+  const assertOwner = (user, message) => {
+    if (recorder.meta.startedBy !== user.id && !can(user, 'data.view')) throw forbidden(message);
   };
+  const assertCanSave = (user) => assertOwner(user, 'บันทึกได้เฉพาะคนที่เริ่มภารกิจนี้');
 
   return {
     isSaving: () => saving,
     assertCanSave,
+    assertCanDiscard: (user) => assertOwner(user, 'ทิ้งผลได้เฉพาะคนที่เริ่มภารกิจนี้'),
     /** Caller validates mapName. Returns the new mission id. */
     async save(req, { mapName }) {
       if (saving) throw conflict('SAVING', 'กำลังบันทึกภารกิจ');
-      if (recorder.phase !== 'ended') throw conflict('NOT_ENDED', 'จบภารกิจก่อนจึงจะบันทึกได้');
+      if (!recorder.canClose()) throw conflict('NOT_ENDED', 'จบภารกิจก่อนจึงจะบันทึกได้');
       assertCanSave(req.user);
       const meta = recorder.meta;
       saving = true;
       try {
+        recorder.closeIfFinished();
         const id = await saveMission(db, meta.startedBy, recorder.summary(), { mapName });
         // A new run may have begun while the previous mission was being stored.
         if (recorder.meta === meta) recorder.discard();

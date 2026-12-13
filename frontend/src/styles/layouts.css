@@ -260,3 +260,5 @@
 .mdtools + textarea.in { border-radius: 0 0 14px 14px; min-height: 360px; font-family: var(--font-mono); font-size: 14px; }
 .lessonlayout { display: grid; grid-template-columns: minmax(0, 860px) minmax(0, 220px); gap: 32px; padding-top: 24px; padding-bottom: 56px; justify-content: center; }
 @container app (max-width: 900px) { .lessonlayout { grid-template-columns: minmax(0, 1fr); } }
+.layout-preview svg { max-height: 260px; }
+.layout-switch label { cursor: pointer; font-size: 14px; }

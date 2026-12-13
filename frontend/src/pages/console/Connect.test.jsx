@@ -58,12 +58,39 @@ describe('Connect as a guest', () => {
   });
 });
 
+const layoutOf = (world) => ({
+  world, frame: 'world', bounds: { min_x: 0, min_y: 0, max_x: 2, max_y: 1 },
+  lines: [{ x: 1, y: 0.5, w: 1, h: 0.03, yaw: 0 }], walls: [], starts: [], goals: [],
+});
+
 describe('Connect as a member', () => {
   it('still loads /sim/worlds', async () => {
     auth.current = { isTrial: false };
-    api.mockResolvedValue({ items: ['Map1_Walled'] });
+    api.mockImplementation(async (path) => (path === '/sim/worlds' ? { items: ['Map1_Walled'] } : layoutOf('Map1_Walled')));
     show();
     await screen.findByText('ดูคำสั่งที่จะรัน');
     expect(api).toHaveBeenCalledWith('/sim/worlds', expect.anything());
+  });
+
+  it('loads the preview of the chosen world and reloads when it changes', async () => {
+    auth.current = { isTrial: false };
+    api.mockImplementation(async (path) => (path === '/sim/worlds' ? { items: ['Map1_Walled', 'MapReal1'] } : layoutOf(decodeURIComponent(path.split('/')[3]))));
+    show();
+    expect(await screen.findByRole('img', { name: 'ตัวอย่างผังสนาม Map1_Walled' })).toBeTruthy();
+    expect(api).toHaveBeenCalledWith('/sim/worlds/Map1_Walled/layout', expect.anything());
+    fireEvent.change(screen.getByLabelText('สนามในซิม'), { target: { value: 'MapReal1' } });
+    expect(await screen.findByRole('img', { name: 'ตัวอย่างผังสนาม MapReal1' })).toBeTruthy();
+    expect(api).toHaveBeenCalledWith('/sim/worlds/MapReal1/layout', expect.anything());
+  });
+
+  it('keeps the run button usable when the layout fails', async () => {
+    auth.current = { isTrial: false };
+    api.mockImplementation(async (path) => {
+      if (path === '/sim/worlds') return { items: ['Map1_Walled'] };
+      throw new Error('ไม่พบสนามนี้');
+    });
+    show();
+    expect(await screen.findByText('ดูตัวอย่างผังไม่ได้ · ยังรันซิมได้ตามปกติ')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'รันซิม 2 ตัว' }).disabled).toBe(false);
   });
 });

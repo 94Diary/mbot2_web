@@ -53,7 +53,7 @@ async function call(method, path, cookie) {
 test('the sweep finds the routes it must check', () => {
   const list = routes().map(([m, p]) => `${m} ${p}`);
   assert.ok(list.length >= 80, `found ${list.length}`);
-  for (const needed of ['POST /sim/start', 'POST /sim/reset', 'POST /mission/save', 'GET /telemetry/health', 'GET /admin/dashboard']) {
+  for (const needed of ['POST /sim/start', 'POST /sim/reset', 'POST /mission/save', 'GET /telemetry/health', 'GET /admin/dashboard', 'GET /sim/worlds/1/layout']) {
     assert.ok(list.includes(needed), needed);
   }
 });

@@ -2,14 +2,16 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { TrialGate } from '../../features/console/TrialGate.jsx';
 import { LogList } from '../../features/console/LogList.jsx';
+import { useLayoutToggle, useWorldLayout } from '../../features/console/useWorldLayout.js';
+import { LayoutSwitch } from '../../features/console/WorldLayout.jsx';
 import { MapLegend, MazeMap } from '../../features/console/MazeMap.jsx';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../lib/auth.jsx';
-import { END_REASON, resultInfo, fmtDateTime, fmtDuration, trialLabel } from '../../lib/format.js';
+import { END_REASON, goalTimeLabel, resultInfo, fmtDateTime, fmtDuration, trialLabel } from '../../lib/format.js';
 import { useToast } from '../../lib/toast.jsx';
 import { useAsync } from '../../lib/useAsync.js';
 import {
-  BotAvatar, Button, ConfirmModal, ErrorNotice, Gate, KeyValue, Modal, Pill, Segmented, Skeleton, Stat, TextInput,
+  BotAvatar, Button, ConfirmModal, ErrorNotice, Gate, Icon, KeyValue, Modal, Pill, Segmented, Skeleton, Stat, TextInput,
 } from '../../ui/index.js';
 
 function download(name, text, type) {
@@ -28,7 +30,7 @@ export function MissionDetail() {
 
 function MissionDetailBody() {
   const { id } = useParams();
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const mission = useAsync((signal) => api(`/missions/${id}`, { signal }), id);
@@ -38,6 +40,9 @@ function MissionDetailBody() {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const m = mission.data;
+  const [layoutOn, setLayoutOn] = useLayoutToggle();
+  const layoutAllowed = can('console.use');
+  const layout = useWorldLayout(m?.world ?? null, layoutOn && layoutAllowed && tab === 'map');
 
   const robots = useMemo(() => (m?.robots ?? []).map((r) => ({ ns: r.robot_ns, display_name: r.display_name, color: r.color, ...r })), [m]);
   if (mission.error?.status === 403 || mission.error?.status === 404) {
@@ -92,7 +97,7 @@ function MissionDetailBody() {
         <>
           <div className="grid g4">
             <Stat label="ผล" value={result.label} tone={{ red: 'red-ink', gray: 'ink-3' }[result.tone] ?? result.tone} />
-            <Stat label="เวลา" value={fmtDuration(m.duration_s)} />
+            <Stat label="เวลารวม" value={fmtDuration(m.duration_s)} />
             <Stat label="ทางแยก" value={m.junction_count} />
             <Stat label="ทางตัน" value={m.dead_end_count} tone="red-ink" />
           </div>
@@ -103,7 +108,12 @@ function MissionDetailBody() {
                 <div key={r.robot_ns} className="row" style={{ borderTop: '1px solid var(--line-2)', paddingTop: 10 }}>
                   <BotAvatar robot={{ ns: r.robot_ns, color: r.color }} />
                   <div className="sp"><strong>{r.display_name}</strong><div className="muted small">ระยะที่วิ่ง {r.distance_m.toFixed(2)} ม.</div></div>
-                  {r.reached_goal_at ? <Pill tone="go">ถึงเป้าหมาย</Pill> : <Pill tone="gray">ไม่ถึง</Pill>}
+                  {r.reached_goal_at ? (
+                    <div className="col" style={{ gap: 4, alignItems: 'flex-end' }}>
+                      <Pill tone="go"><Icon name="check" size={14} />ถึงเป้าหมาย</Pill>
+                      {goalTimeLabel(r.goal_elapsed_s) ? <span className="small" style={{ color: 'var(--go)', fontWeight: 600 }}>{goalTimeLabel(r.goal_elapsed_s)}</span> : null}
+                    </div>
+                  ) : <Pill tone="gray">ไม่ถึงเป้าหมาย</Pill>}
                 </div>
               ))}
             </section>
@@ -119,7 +129,18 @@ function MissionDetailBody() {
           </div>
         </>
       ) : null}
-      {tab === 'map' ? <section className="card tight col"><MazeMap map={m.map} focus={focus} label={`แผนที่ภารกิจ #${m.id}`} colors={Object.fromEntries(robots.map((r) => [r.robot_ns, r.color]))} /><MapLegend /></section> : null}
+      {tab === 'map' ? (
+        <section className="card tight col">
+          {layoutAllowed ? (
+            <LayoutSwitch on={layoutOn} onChange={setLayoutOn} state={layout}
+              errorText="ไม่มีผังของสนามนี้ในเครื่องนี้แล้ว"
+              note="ผังมาจากไฟล์สนามปัจจุบัน ถ้าสนามถูกแก้หลังรอบนี้ ผังอาจไม่ตรง" />
+          ) : null}
+          <MazeMap map={m.map} focus={focus} label={`แผนที่ภารกิจ #${m.id}`} layout={layoutOn && layoutAllowed ? layout.data : null}
+            colors={Object.fromEntries(robots.map((r) => [r.robot_ns, r.color]))} />
+          <MapLegend />
+        </section>
+      ) : null}
       {tab === 'log' ? (
         <section className="card tight col">
           <div className="row"><span className="sp muted small">{logs.length} รายการ · เวลานับจากเริ่มภารกิจ</span>

@@ -65,7 +65,12 @@ export const LOG_LEVEL = {
   err: { label: 'ผิดพลาด', tone: 'red' },
 };
 
-export const END_REASON = { stopped: 'กดจบภารกิจ', crashed: 'ซิมหยุดเอง', reset: 'กดรีเซ็ต' };
+export const END_REASON = { stopped: 'กดจบภารกิจ', crashed: 'ซิมหยุดเอง', reset: 'กดรีเซ็ต', finished: 'หุ่นถึงเป้าหมายครบ' };
+
+/** "ถึงใน 01:25" · null เมื่อหุ่นยังไม่ถึงเป้าหมาย */
+export function goalTimeLabel(seconds) {
+  return Number.isFinite(seconds) ? `ถึงใน ${fmtDuration(seconds)}` : null;
+}
 
 /** "ทดลองครั้งที่ X · รอบที่ N" · null เมื่อไม่มีเลขครั้งทดลอง (ภารกิจเก่า) */
 export function trialLabel(simSession, attempt) {

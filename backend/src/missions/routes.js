@@ -53,7 +53,7 @@ export function createMissionRouter({ db, recorder, saver }) {
   router.post('/mission/save', requirePerm('console.use'), async (req, res) => {
     // Same order as before: SAVING, NOT_ENDED and ownership are checked before map_name.
     if (saver.isSaving()) throw conflict('SAVING', 'กำลังบันทึกภารกิจ');
-    if (recorder.phase !== 'ended') throw conflict('NOT_ENDED', 'จบภารกิจก่อนจึงจะบันทึกได้');
+    if (!recorder.canClose()) throw conflict('NOT_ENDED', 'จบภารกิจก่อนจึงจะบันทึกได้');
     saver.assertCanSave(req.user);
     const mapName = req.body?.map_name;
     if (mapName !== undefined && mapName !== null && !isNonEmptyString(mapName, 60)) {
@@ -63,9 +63,10 @@ export function createMissionRouter({ db, recorder, saver }) {
     res.status(201).json({ id });
   });
 
-  router.post('/mission/discard', requirePerm('console.use'), (_req, res) => {
+  router.post('/mission/discard', requirePerm('console.use'), (req, res) => {
     if (saver.isSaving()) throw conflict('SAVING', 'กำลังบันทึกภารกิจ');
-    if (recorder.phase === 'recording') throw conflict('RUNNING', 'ภารกิจยังวิ่งอยู่ กดจบภารกิจก่อน');
+    if (recorder.phase === 'recording' && !recorder.canClose()) throw conflict('RUNNING', 'ภารกิจยังวิ่งอยู่ กดจบภารกิจก่อน');
+    if (recorder.phase !== 'idle') saver.assertCanDiscard(req.user);
     recorder.discard();
     res.status(204).end();
   });

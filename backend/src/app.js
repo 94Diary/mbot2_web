@@ -23,6 +23,8 @@ import { createTelemetryRouter } from './modules/telemetry/routes.js';
 import { TelemetryStore } from './modules/telemetry/store.js';
 import { SimResetClient } from './sim/reset.js';
 import { createSimRouter } from './sim/routes.js';
+import { createWorldLayoutReader } from './sim/worldLayout.js';
+import { worldDirs } from './sim/worlds.js';
 import { createSystemRouter } from './system/routes.js';
 import { SimRunner } from './sim/runner.js';
 
@@ -51,6 +53,7 @@ export function createApp({
   simReset = new SimResetClient(),
   resetTimeouts,
   trials = createTrialStore(),
+  worldLayout = createWorldLayoutReader({ dir: worldDirs(wsPath).installed }),
 }) {
   if (!db) throw new Error('createApp needs a database');
   const saver = createMissionSaver({ db, recorder });
@@ -98,7 +101,7 @@ export function createApp({
   api.use(createContentRouter({ db }));
   api.use(createContactRouter({ db, ...(contactRateLimit ? { rateLimit: contactRateLimit } : {}) }));
   api.use(createSystemRouter({ db, store, runner, backupDir, wsPath, listWorlds, envInfo }));
-  api.use(createSimRouter({ db, service, listWorlds }));
+  api.use(createSimRouter({ db, service, listWorlds, worldLayout }));
   api.use(createMissionRouter({ db, recorder, saver }));
   api.use('/telemetry', createTelemetryRouter(store));
   api.use('/admin', createAdminRouter({ db, runner, store, backupDir }));

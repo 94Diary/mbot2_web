@@ -1,5 +1,5 @@
 import { nowIso, pageResult, transaction } from '../db/index.js';
-import { DEFAULT_ROBOT_COLORS } from './recorder.js';
+import { DEFAULT_ROBOT_COLORS, elapsedSeconds } from './recorder.js';
 import { loadAnalysis, saveAnalysis } from './analyticsRepo.js';
 
 export const RESULTS = ['ok', 'part', 'stop'];
@@ -112,7 +112,8 @@ export async function getMission(db, id) {
     env: JSON.parse(row.env),
     map: JSON.parse(row.map),
     log: JSON.parse(row.log),
-    robots: (await db.prepare('SELECT * FROM mission_robots WHERE mission_id = ? ORDER BY robot_ns').all(id)),
+    robots: (await db.prepare('SELECT * FROM mission_robots WHERE mission_id = ? ORDER BY robot_ns').all(id))
+      .map((r) => ({ ...r, goal_elapsed_s: elapsedSeconds(row.started_at, r.reached_goal_at) })),
     analysis: await loadAnalysis(db, id, row),
   };
 }

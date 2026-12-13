@@ -53,4 +53,33 @@ describe('ResetDialog', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onCancel).not.toHaveBeenCalled();
   });
+
+  it('end intent: save or discard, then the page closes the sim', async () => {
+    const user = userEvent.setup();
+    const { onReset } = setup({ intent: 'end', phase: 'ended' });
+    expect(screen.getByRole('dialog', { name: 'จบภารกิจนี้?' })).toBeTruthy();
+    expect(screen.getByText('ผลรอบที่ 2 ยังไม่ได้บันทึก · เลือกก่อนปิดซิม')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'ทิ้งผลแล้วจบ' }));
+    expect(onReset).toHaveBeenLastCalledWith({ save: false });
+    await user.type(screen.getByLabelText(/ตั้งชื่อแผนที่/), 'ทางลัด');
+    await user.click(screen.getByRole('button', { name: 'บันทึกแล้วจบ' }));
+    expect(onReset).toHaveBeenLastCalledWith({ save: true, map_name: 'ทางลัด' });
+    expect(screen.queryByRole('button', { name: 'บันทึกแล้วรีเซ็ต' })).toBeNull();
+  });
+
+  it('idle phase asks to start a new round without a name field', async () => {
+    const user = userEvent.setup();
+    const { onReset } = setup({ phase: 'idle' });
+    expect(screen.getByRole('dialog', { name: 'เริ่มรอบใหม่?' })).toBeTruthy();
+    expect(screen.queryByLabelText(/ตั้งชื่อแผนที่/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /บันทึก/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'รีเซ็ตซิม' }));
+    expect(onReset).toHaveBeenCalledWith({ save: false });
+  });
+
+  it('ended phase says the result is still unsaved', () => {
+    setup({ phase: 'ended' });
+    expect(screen.getByText(/ผลรอบที่ 2 ยังไม่ได้บันทึก/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'บันทึกแล้วรีเซ็ต' })).toBeTruthy();
+  });
 });
