@@ -55,7 +55,7 @@ export function ConfirmModal({ title, children, confirmLabel = 'ยืนยั�
   return (
     <Modal title={title} onClose={onClose} actions={(
       <>
-        <Button onClick={onClose}>ยกเลิก</Button>
+        <Button disabled={busy} onClick={onClose}>ยกเลิก</Button>
         <Button variant={danger ? 'danger' : 'primary'} loading={busy} onClick={onConfirm}>{confirmLabel}</Button>
       </>
     )}>

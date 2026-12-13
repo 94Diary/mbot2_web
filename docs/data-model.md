@@ -61,7 +61,7 @@ user_id · robot_ns (`/mbot1`) · display_name · color — ชื่อแล�
 | robot_count | int | |
 | result | enum `ok`, `part`, `stop` | ครบ / บางตัว / หยุดฉุกเฉิน |
 | started_at, ended_at | timestamptz | |
-| duration_s | int | |
+| duration_s | int | วินาที · ภารกิจที่บันทึกตั้งแต่ 2026-12-13 และหุ่นถึงครบ = จนตัวสุดท้ายถึงเป้าหมาย ไม่งั้น = จนกดจบ (ดูด้านล่าง) |
 | junction_count, dead_end_count | int | |
 | map_name | text? | ตั้งชื่อแล้ว = ใช้เป็นแผนที่อ้างอิง/ตัดทางรอบหน้าได้ |
 | env | jsonb (เก็บจริงเป็น TEXT JSON ทั้ง SQLite และ Postgres) | `{ code_commit, code_branch, headless, end_reason, sim_session, attempt, agent_version?, machine_name?, params? }` · ดู "missions.env" ด้านล่าง |
@@ -78,7 +78,7 @@ spec: `docs/superpowers/specs/2026-12-12-sim-reset-design.md` · **ไม่ม�
 |---|---|---|---|
 | `code_commit`, `code_branch` | string \| null | `gitInfo()` ตอนเริ่มรอบ | เดิม |
 | `headless` | bool \| null | recorder | เดิม |
-| `end_reason` | `"stopped"` \| `"crashed"` \| `"reset"` | recorder | `reset` = ใหม่ รอบจบเพราะกดรีเซ็ต |
+| `end_reason` | `"stopped"` \| `"crashed"` \| `"reset"` \| `"finished"` | recorder | `reset` = รอบจบเพราะกดรีเซ็ต · `finished` (2026-12-13) = บันทึก/ทิ้งตอนหุ่นถึงครบโดยซิมยังเปิด |
 | `sim_session` | int ≥ 1 | recorder (ค่าจาก ConsoleService) | **ใหม่** ทดลองครั้งที่ X · +1 ต่อผู้ใช้ทุก `POST /sim/start` · ภารกิจเก่าไม่มีคีย์นี้ |
 | `attempt` | int ≥ 1 | recorder (ค่าจาก runner) | **ใหม่** รอบที่ N ในครั้งทดลองนั้น · เริ่ม 1 · +1 ทุกครั้งที่รีเซ็ตสำเร็จ · ภารกิจเก่าไม่มีคีย์นี้ |
 
@@ -87,8 +87,25 @@ spec: `docs/superpowers/specs/2026-12-12-sim-reset-design.md` · **ไม่ม�
 - คู่ `(user_id, env.sim_session)` ใช้จัดกลุ่มรอบของครั้งทดลองเดียวกัน (dashboard "จำนวนรอบก่อนสำเร็จ" รอบหน้า)
 - ใครอ่าน: `GET /missions` (ส่ง `sim_session`, `attempt` ต่อ item, null ถ้าไม่มี), `GET /missions/:id` (`env` ทั้งก้อน)
 
+### missions.duration_s และเวลารายตัว (หน้ารันซิม 2026-12-13)
+
+spec: `docs/superpowers/specs/2026-12-13-sim-run-page-design.md` · **ไม่มีตาราง คอลัมน์ index หรือ migration ใหม่** (ไม่แก้ `backend/src/db/schema.sql`, additions ใน `db/index.js` และไม่มี `backend/migrations/postgres/NNN_*.sql` ใหม่)
+
+| ค่า | เก็บที่ | ใครเขียน | ใครอ่าน | ความหมาย |
+|---|---|---|---|---|
+| `duration_s` (เปลี่ยนความหมายเฉพาะแถวใหม่) | `missions.duration_s` | `MissionRecorder.summary()` | `/missions`, `/missions/:id` | หุ่นถึงเป้าหมายครบ `robot_count` → `round((finished - started_at)/1000)` · ไม่ครบ → `round((ended_at - started_at)/1000)` (เดิม) · แถวเก่าไม่แก้ |
+| `ended_at` | `missions.ended_at` | recorder | เดิม | ยังเป็นเวลาที่รอบถูกปิดจริง (`/sim/stop`, `/sim/reset`, หรือ `/mission/save`·`/mission/discard` ตอนหุ่นถึงครบ) |
+| `goal_elapsed_s` (คำนวณ ไม่เก็บ) | – | `getMission()` ตอนอ่าน | `GET /missions/:id` robots[] | `elapsedSeconds(missions.started_at, mission_robots.reached_goal_at)` ปัด 0.1 · null = ไม่ถึง |
+| `finished_at` (สด ไม่เก็บ) | หน่วยความจำ recorder | `observe()` | `/mission/current`, WS | เวลาที่หุ่นตัวสุดท้ายถึง · ภารกิจที่บันทึกแล้วหาได้จาก `max(reached_goal_at)` เมื่อ `result = ok` |
+
+- `env.end_reason` ค่าใหม่ `"finished"`: บันทึกตอนหุ่นถึงครบขณะซิมยังเปิด (ไม่มี migration เพราะ env เป็น TEXT JSON)
+- ค่าสวิตช์ "แสดงผังเขาวงกตจริง" อยู่ใน `localStorage['mbot2.mapLayout']` (`'1'`/`'0'`) ของเบราว์เซอร์ ไม่อยู่ในฐานข้อมูล
+- ผังสนามอ่านจากไฟล์ `.sdf` ในเครื่องทุกครั้ง (cache ในหน่วยความจำตาม mtime) ไม่เก็บลงฐานข้อมูล
+
 ## mission_robots
 mission_id · robot_ns · display_name · color · reached_goal_at? · distance_m · battery_end
+
+(ตารางจริงยังไม่มี `battery_end` · `reached_goal_at` = เวลาที่ backend เห็นหุ่นเป็น `GOAL_REACHED` ครั้งแรก ใช้คำนวณเวลารายตัว)
 
 ## map.json (ไฟล์ ใน storage)
 ```json

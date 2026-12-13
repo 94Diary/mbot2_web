@@ -52,7 +52,7 @@ test('reset flow: ask, post save:false, show resetting, then next attempt', asyn
   await page.getByRole('dialog', { name: 'การใช้คุกกี้' }).getByRole('button', { name: 'ปฏิเสธทั้งหมด' }).click().catch(() => {});
   await expect(page.getByText(/ทดลองครั้งที่ 1 · รอบที่ 1/)).toBeVisible();
 
-  await page.getByRole('button', { name: 'รีเซ็ต', exact: true }).click();
+  await page.getByRole('button', { name: 'รีเซ็ตซิม', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'รีเซ็ตซิม?' });
   await expect(dialog.getByRole('button', { name: 'ยกเลิก' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'บันทึกแล้วรีเซ็ต' })).toBeVisible();
@@ -65,7 +65,7 @@ test('reset flow: ask, post save:false, show resetting, then next attempt', asyn
 
   state.push({ state: 'resetting', reset_started_at: '2026-12-12T08:03:05.120Z' });
   await expect(page.getByText('กำลังพาหุ่นกลับจุดเริ่ม…')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'รีเซ็ต', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'รีเซ็ตซิม', exact: true })).toBeDisabled();
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 
   state.push({ attempt: 2 });
@@ -76,9 +76,9 @@ test('reset flow: ask, post save:false, show resetting, then next attempt', asyn
 test('reset is disabled with a reason when the robot code has no reset service', async ({ page }) => {
   const state = await setup(page);
   await page.goto('/console/control');
-  await expect(page.getByRole('button', { name: 'รีเซ็ต', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'รีเซ็ตซิม', exact: true })).toBeEnabled();
   state.push({ reset_available: false });
-  await expect(page.getByRole('button', { name: 'รีเซ็ต', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'รีเซ็ตซิม', exact: true })).toBeDisabled();
   await expect(page.getByText('รีเซ็ตยังใช้ไม่ได้: โค้ดหุ่นยังไม่มีบริการรีเซ็ต')).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
@@ -89,5 +89,5 @@ test('a failed reset leaves the sim running and tells the user to retry', async 
   await expect(page.getByText(/ทดลองครั้งที่ 1 · รอบที่ 1/)).toBeVisible();
   state.push({ error: { code: 'RESET_FAILED', message: 'หุ่นไม่ตอบ' } });
   await expect(page.getByText(/รีเซ็ตไม่สำเร็จ: หุ่นไม่ตอบ/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'รีเซ็ต', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'รีเซ็ตซิม', exact: true })).toBeEnabled();
 });

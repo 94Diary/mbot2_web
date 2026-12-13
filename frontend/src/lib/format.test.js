@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmtDuration, fmtDateTime, trialLabel, END_REASON, resultInfo, fmtDelta } from './format.js';
+import { fmtDuration, fmtDateTime, trialLabel, END_REASON, resultInfo, fmtDelta, goalTimeLabel } from './format.js';
 
 describe('fmtDuration', () => {
   it('formats seconds as mm:ss', () => {
@@ -58,5 +58,14 @@ describe('fmtDelta with a custom comparison name', () => {
     expect(fmtDelta(12, 10, 'เดือนก่อน')).toBe('▲ 20% จากเดือนก่อน');
     expect(fmtDelta(3, 0, 'เดือนก่อน')).toBe('ใหม่ (เดือนก่อนไม่มี)');
     expect(fmtDelta(12, 10)).toBe('▲ 20% จากช่วงก่อน');
+  });
+});
+
+describe('goalTimeLabel', () => {
+  it('labels the time a robot reached the goal', () => {
+    expect(goalTimeLabel(85.1)).toBe('ถึงใน 01:25');
+    expect(goalTimeLabel(null)).toBeNull();
+    expect(goalTimeLabel(undefined)).toBeNull();
+    expect(END_REASON.finished).toBe('หุ่นถึงเป้าหมายครบ');
   });
 });

@@ -2,14 +2,20 @@ import { Router } from 'express';
 import { requirePerm } from '../auth/middleware.js';
 import { auditFor } from '../db/audit.js';
 import { previewCommands, validateStart } from './commands.js';
+import { notFound } from '../http.js';
 import { validateReset } from './reset.js';
 
-export function createSimRouter({ db, service, listWorlds }) {
+export function createSimRouter({ db, service, listWorlds, worldLayout }) {
   const router = Router();
   const { runner } = service;
 
   router.get('/sim/worlds', requirePerm('console.use'), (_req, res) => {
     res.json({ items: listWorlds() });
+  });
+
+  router.get('/sim/worlds/:world/layout', requirePerm('console.use'), async (req, res) => {
+    if (!listWorlds().includes(req.params.world)) throw notFound('ไม่พบสนามนี้');
+    res.json(await worldLayout.read(req.params.world));
   });
 
   router.get('/sim/state', requirePerm('console.view'), (_req, res) => {

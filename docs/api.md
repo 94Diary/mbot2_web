@@ -9,7 +9,7 @@ REST + JSON · prefix `/api/v1` · auth ด้วย session cookie (HttpOnly, S
 
 - รายการ: `GET …?page=1&page_size=10|20|30|50&q=&sort=` → `{ "items": [...], "total": 128, "page": 1, "page_size": 10 }`
 - ผิดพลาด: `{ "error": { "code": "VALIDATION", "message": "อีเมลไม่ถูกต้อง", "fields": { "email": "…" } } }`
-- รหัสที่ใช้: 400 VALIDATION / INVALID_CODE / CODE_EXPIRED / CODE_ATTEMPTS_EXCEEDED / SIGNUP_TOKEN_INVALID · 401 UNAUTHENTICATED / BAD_CREDENTIALS · 403 FORBIDDEN / SUSPENDED / REGISTRATION_CLOSED / TRIAL_NOT_ALLOWED · 404 · 409 CONFLICT / LAST_OWNER / BUSY / NO_PASSWORD / EMAIL_TAKEN / NOT_RUNNING / NOT_ENDED / SAVING / NOTHING_TO_SAVE · 410 EMAIL_SIGNUP_REQUIRED · 423 LOCKED · 429 RATE_LIMITED / RESEND_TOO_SOON · 502 EMAIL_SEND_FAILED · 503 EMAIL_NOT_CONFIGURED / RESET_UNAVAILABLE
+- รหัสที่ใช้: 400 VALIDATION / INVALID_CODE / CODE_EXPIRED / CODE_ATTEMPTS_EXCEEDED / SIGNUP_TOKEN_INVALID · 401 UNAUTHENTICATED / BAD_CREDENTIALS · 403 FORBIDDEN / SUSPENDED / REGISTRATION_CLOSED / TRIAL_NOT_ALLOWED · 404 · 409 CONFLICT / LAST_OWNER / BUSY / NO_PASSWORD / EMAIL_TAKEN / NOT_RUNNING / NOT_ENDED / SAVING / NOTHING_TO_SAVE · 410 EMAIL_SIGNUP_REQUIRED · 422 WORLD_UNREADABLE · 423 LOCKED · 429 RATE_LIMITED / RESEND_TOO_SOON · 502 EMAIL_SEND_FAILED · 503 EMAIL_NOT_CONFIGURED / RESET_UNAVAILABLE
 - ทุก endpoint ที่เปลี่ยนข้อมูลในหลังบ้าน → เขียน audit_log
 
 ## Auth
@@ -669,6 +669,95 @@ errors:
 |---|---|---|
 | `/maze_sim/reset` | `std_srvs/srv/Trigger` | เรียกด้วย request `{}` · อ่าน `success` (bool), `message` (string ตัดที่ 200 ตัว) |
 | `/maze_team/state` | `std_msgs/msg/String` JSON | subscribe เดิม · ใช้ `run_id` (string) ตัดสินว่ารีเซ็ตเสร็จ |
+
+## หน้ารันซิมและคอนโซล (2026-12-13)
+
+spec: `docs/superpowers/specs/2026-12-13-sim-run-page-design.md` · plan: `docs/superpowers/plans/2026-12-13-sim-run-page.md`
+ต่อจากส่วน "ซิม คอนโซลสด และรีเซ็ตซิม" ด้านบน · ทุก endpoint ใช้ `requirePerm` (guest → 403 `TRIAL_NOT_ALLOWED`, ไม่ล็อกอิน → 401) · ไม่มี pagination (ไม่ใช่รายการ)
+
+| method | path | perm | หมายเหตุ |
+|---|---|---|---|
+| GET | /sim/worlds/:world/layout | console.use | **ใหม่** · ผังมุมบนของสนามจากไฟล์ `.sdf` ที่ launch เปิด · ใช้ทั้งตัวอย่างก่อนรันและพื้นหลังแผนที่ |
+| POST | /mission/save | console.use | **เงื่อนไขเปลี่ยน** · รับรอบที่ `recording` + `finished_at` ด้วย (ปิดรอบเองแล้วบันทึก ซิมยังเปิด) |
+| POST | /mission/discard | console.use | **เงื่อนไขเปลี่ยน** · รับรอบที่ `recording` + `finished_at` ด้วย · เฉพาะคนเริ่มรอบหรือ `data.view` (เหมือน save) ไม่ใช่ → 403 `FORBIDDEN` "ทิ้งผลได้เฉพาะคนที่เริ่มภารกิจนี้" (ตรวจหลัง 409 `SAVING`/`RUNNING`) |
+| GET | /mission/current | console.view | mission object เพิ่ม `finished_at`, `goal_elapsed_s` |
+| GET | /missions/:id | เจ้าของ หรือ data.view | `robots[]` เพิ่ม `goal_elapsed_s` |
+
+### GET /sim/worlds/:world/layout
+
+```json
+{
+  "world": "MapReal1",
+  "frame": "world",
+  "bounds": { "min_x": -1.6, "min_y": -1.2, "max_x": 1.9, "max_y": 1.2 },
+  "lines": [ { "x": -0.8, "y": 0.6, "w": 0.025, "h": 0.425, "yaw": 0 } ],
+  "walls": [ { "x": 0.2, "y": -0.6, "w": 0.4, "h": 0.02, "yaw": 0 } ],
+  "starts": [ { "x": -1.45, "y": -0.8, "w": 0.3, "h": 0.3, "yaw": 0 } ],
+  "goals": [ { "x": 1.75, "y": 0.8, "w": 0.3, "h": 0.3, "yaw": 0 } ]
+}
+```
+- `frame: "world"` = frame ของ Gazebo (+x ตะวันออก, +y เหนือ, เมตร) ตรงกับพิกัดใน team state/แผนที่สด วางซ้อนได้โดยไม่ต้องแปลง
+- แต่ละรูปเป็นสี่เหลี่ยม: `x`, `y` จุดกลาง (ม.) · `w` ยาวตามแกน x ก่อนหมุน (ม.) · `h` ตามแกน y ก่อนหมุน (ม.) · `yaw` เรเดียน ทวนเข็มจาก +x · ปัด 3 ตำแหน่ง
+- `lines` เส้นดำที่หุ่นวิ่งตาม · `walls` กำแพง · `starts` แผ่นจุดเริ่ม · `goals` แผ่นเป้าหมาย (หลายแผ่นได้)
+- `bounds` ครอบทุกรูปหลังหมุน · `null` เมื่อไม่มีรูป (ทุก array ว่าง, ตอบ 200)
+- กติกาแปลงไฟล์: spec ข้อ 6.1
+
+| status | code | เมื่อ |
+|---|---|---|
+| 401 | UNAUTHENTICATED | ไม่ได้ล็อกอิน |
+| 403 | FORBIDDEN / TRIAL_NOT_ALLOWED | ไม่มี `console.use` / guest |
+| 404 | NOT_FOUND | `world` ไม่อยู่ใน `GET /sim/worlds` หรือไฟล์หายระหว่างอ่าน · "ไม่พบสนามนี้" |
+| 422 | WORLD_UNREADABLE | ไฟล์ > 2 MB, รูป > 10,000 หรืออ่านไม่ได้ · "อ่านผังของสนามนี้ไม่ได้" |
+
+### POST /mission/save และ POST /mission/discard (เงื่อนไขเปลี่ยน)
+
+path, perm, body, response และ audit เหมือนเดิม (ดูส่วน "ซิม คอนโซลสด และรีเซ็ตซิม") · ที่เปลี่ยนคือรอบที่รับได้:
+
+| mission | ซิม | save | discard |
+|---|---|---|---|
+| `ended` | ใดก็ได้ | 201 (เดิม) | 204 (เดิม) |
+| `recording` + `finished_at` (หุ่นถึงครบ) | `running` | **201** · backend ปิดรอบ `end_reason: "finished"` แล้วบันทึกในคำขอเดียว · ซิมยังวิ่ง | **204** · ซิมยังวิ่ง |
+| `recording` ยังไม่ถึงครบ | ใดก็ได้ | 409 `NOT_ENDED` (เดิม) | 409 `RUNNING` (เดิม) |
+| `idle` | ใดก็ได้ | 409 `NOT_ENDED` (เดิม) | 204 (เดิม) |
+
+- ตรวจ `SAVING`, สถานะรอบ, เจ้าของ (403) และ `map_name` (400) **ก่อน** ปิดรอบ · ไม่ผ่านข้อใด รอบยัง `recording`
+- หน้าเว็บ "บันทึกแล้วจบ" / "ทิ้งผลแล้วจบ" = save|discard สำเร็จก่อน แล้วค่อย `POST /sim/stop` · ล้มที่ save/discard = ไม่ปิดซิม
+- รีเซ็ตตอนผลค้างใช้ `/sim/reset { save }` คำขอเดียวแบบเดิม · หลังบันทึก/ทิ้งแล้วใช้ `{ save: false }`
+- ไม่มี `POST /mission/end` (ตัดออกจากแบบร่าง เพราะ UI ไม่มีจังหวะ "จบแต่ยังไม่ปิดซิม")
+- `env.end_reason` ค่าใหม่ `"finished"`
+
+### mission object (เพิ่ม 2 ฟิลด์)
+
+```json
+{ "phase": "recording", "world": "MapReal1", "robot_count": 2, "started_at": "2026-12-13T08:00:00.000Z",
+  "ended_at": null, "finished_at": "2026-12-13T08:02:13.400Z", "started_by": "u_123",
+  "sim_session": 3, "attempt": 1, "result": "ok",
+  "goal_at": { "mbot1": "2026-12-13T08:01:25.100Z", "mbot2": "2026-12-13T08:02:13.400Z" },
+  "goal_elapsed_s": { "mbot1": 85.1, "mbot2": 133.4 }, "analysis": { "…": "…" } }
+```
+
+| ฟิลด์ | ชนิด | ความหมาย |
+|---|---|---|
+| `finished_at` | ISO 8601 UTC \| null | เวลาที่หุ่นตัวสุดท้ายถึงเป้าหมาย (ครบ `robot_count`) · null = ยังไม่ครบหรือ idle · หน้าเว็บหยุดนาฬิกาที่ค่านี้ |
+| `goal_elapsed_s` | `{ [robot_ns]: number }` | วินาที (ปัด 0.1) จาก `started_at` ถึง `goal_at[ns]` · มีเฉพาะหุ่นที่ถึงแล้ว · `{}` เมื่อ idle |
+
+เวลาเป็น wall clock ที่ backend เห็นข้อความ `/maze_team/state` (`robots[ns].state === "GOAL_REACHED"`) ไม่ใช่เวลาจำลอง
+
+### GET /missions/:id (robots เพิ่ม 1 ฟิลด์)
+
+```json
+"robots": [
+  { "mission_id": 57, "robot_ns": "mbot1", "display_name": "MBOT1", "color": "#FF6B1A",
+    "reached_goal_at": "2026-12-13T08:01:25.100Z", "distance_m": 6.42, "goal_elapsed_s": 85.1 },
+  { "mission_id": 57, "robot_ns": "mbot2", "display_name": "MBOT2", "color": "#1B9BD1",
+    "reached_goal_at": null, "distance_m": 4.1, "goal_elapsed_s": null }
+]
+```
+- `goal_elapsed_s` คำนวณตอนอ่านจาก `reached_goal_at - started_at` · null = ไม่ถึง · ภารกิจเก่าก็ได้ค่า
+- `duration_s` ของภารกิจใหม่ที่หุ่นถึงครบ = เวลาจนตัวสุดท้ายถึง (ดู data-model)
+
+### WebSocket / ROS
+ไม่มีชนิดข้อความ topic หรือ service ใหม่ · `snapshot.mission` มีฟิลด์ตามด้านบน
 
 ## Dashboard เจ้าของระบบ (2026-12-13)
 

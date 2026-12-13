@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { WorldPreview } from '../../features/console/WorldLayout.jsx';
 import { SystemClips } from '../../features/console/SystemClips.jsx';
 import { SimProgress, TerminalBox } from '../../features/console/SimProgress.jsx';
 import { api } from '../../lib/api.js';
@@ -64,6 +65,7 @@ function SimForm({ worlds, disabled, onStarted, trial }) {
           error={error?.fields?.world}
           options={worlds.map((w) => ({ value: w, label: `${w}${SUPPORTED[w] ? ` · ${SUPPORTED[w]}` : ''}` }))} />
       </div>
+      <WorldPreview world={form.world} trial={trial} />
       <div className="col" style={{ gap: 4 }} data-tour="sim-options">
         <ToggleRow title="Build ใหม่ก่อนรัน" description="เปิดเมื่อแก้โค้ดหุ่น (colcon build ราว 10–60 วินาที)"
           checked={form.build} onChange={(build) => set({ build })} />
